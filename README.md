@@ -71,12 +71,21 @@ Use TeamSpeak chat commands with the `/rnnoise` keyword:
 /rnnoise whitelist clear
 ```
 
-The plugin also adds global plugin menu items for toggling all processing, microphone processing, and playback processing. Microphone and playback processing are enabled by default, but playback RNNoise starts in blacklist mode: remote users are not denoised unless their UID is added to the playback blacklist.
+The plugin dropdown contains one `EasyDeNoise Settings` action. The settings
+panel provides separate microphone and playback denoising switches; both are
+enabled by default. Playback RNNoise starts in blacklist mode, so remote users
+are not denoised unless their UID is added to the playback blacklist.
 It also adds a client context menu item named `Toggle EasyDeNoise Playback List`; it toggles the selected client in the currently active list. Blacklist entries are users to denoise. Whitelist entries are users to bypass when whitelist mode is active. Both lists store and check TeamSpeak unique IDs. Nicknames are only used to resolve currently visible clients when adding or removing entries.
 
-## Playback Lists Window
+## Settings Panel
 
-The resizable native Windows manager uses a two-column layout with playback-mode guidance, a Natural/Standard/Strong suppression selector, client search, active-list status, double-click add/remove actions, and confirmation before clearing a list. It runs on a dedicated UI thread, responds to per-monitor DPI changes, and reuses an existing window instead of opening duplicates. Opening it from either TeamSpeak menu path returns immediately and does not start a nested message loop on a host callback thread.
+The resizable native Windows panel combines microphone/playback switches,
+playback-mode guidance, a Natural/Standard/Strong suppression selector, client
+search, active-list status, double-click add/remove actions, and confirmation
+before clearing a list. It runs on a dedicated UI thread, responds to
+per-monitor DPI changes, and reuses an existing window instead of opening
+duplicates. Opening it from either TeamSpeak menu path returns immediately and
+does not start a nested message loop on a host callback thread.
 
 ## Audio Behavior
 
@@ -98,7 +107,7 @@ Changing a processing switch, playback list mode, or playback list membership re
 The test suite covers exact Standard-mode compatibility, RNNoise framing and
 concurrency, suppression smoothing, configuration round trips and legacy-file
 compatibility, mocked TeamSpeak exports/callbacks/menu behavior/persistence,
-and a real-DLL Win32 UI smoke test including strength switching,
+and a real-DLL Win32 UI smoke test including channel and strength switching,
 duplicate-window reuse, close/reopen, resizing, and clean thread shutdown.
 `audio_processor_benchmark` provides a repeatable per-mode timing comparison.
 
@@ -108,7 +117,7 @@ the workflow in `.github/workflows/windows.yml`.
 ## Releases
 
 Pushing a version tag that matches the CMake project version creates a GitHub
-Release automatically. For example, version `0.10.0` uses tag `v0.10.0`.
+Release automatically. For example, version `0.11.0` uses tag `v0.11.0`.
 The release workflow rebuilds and tests the project, then publishes the
 installable `.ts3_plugin`, the standalone Win64 DLL, and SHA-256 checksums.
 

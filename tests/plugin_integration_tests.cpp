@@ -176,7 +176,7 @@ struct PluginApi {
 };
 
 void check_initial_callbacks_and_cache(const PluginApi &plugin) {
-  CHECK(std::strcmp(plugin.version(), "0.10.0") == 0);
+  CHECK(std::strcmp(plugin.version(), "0.11.0") == 0);
 
   std::vector<short> capture_samples(480U, 1200);
   int edited = 4;
@@ -220,18 +220,21 @@ void check_menus(const PluginApi &plugin) {
   plugin.init_menus(&items, &icon);
   CHECK(items != nullptr);
   CHECK(icon == nullptr);
-  for (int index = 0; index < 5; ++index) {
-    CHECK(items[index] != nullptr);
-    CHECK(items[index]->id == index + 1 ||
-          (index == 3 && items[index]->id == 5) ||
-          (index == 4 && items[index]->id == 4));
-    plugin.free_memory(items[index]);
-  }
-  CHECK(items[5] == nullptr);
+  CHECK(items[0] != nullptr);
+  CHECK(items[0]->type == PLUGIN_MENU_TYPE_GLOBAL);
+  CHECK(items[0]->id == 5);
+  CHECK(std::strcmp(items[0]->text, "EasyDeNoise Settings") == 0);
+  CHECK(items[1] != nullptr);
+  CHECK(items[1]->type == PLUGIN_MENU_TYPE_CLIENT);
+  CHECK(items[1]->id == 4);
+  CHECK(std::strcmp(items[1]->text, "Toggle EasyDeNoise Playback List") == 0);
+  plugin.free_memory(items[0]);
+  plugin.free_memory(items[1]);
+  CHECK(items[2] == nullptr);
   plugin.free_memory(items);
 
-  // Menu id 2 toggles capture off without changing unrelated settings.
-  plugin.menu_event(kServerId, PLUGIN_MENU_TYPE_GLOBAL, 2, 0);
+  // Channel controls remain independently configurable and persisted.
+  CHECK(plugin.process_command(kServerId, "capture off") == 0);
   std::vector<short> samples(480U, 333);
   int edited = 0;
   plugin.capture(kServerId, samples.data(), 480, 1, &edited);

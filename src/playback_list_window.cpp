@@ -295,10 +295,11 @@ void layout_denoise_list_window(HWND hwnd) noexcept {
   const int right_x = margin + column_width + control_gap;
   const int title_y = scale_for_window(hwnd, 16);
   const int description_y = scale_for_window(hwnd, 52);
-  const int mode_y = scale_for_window(hwnd, 91);
-  const int strength_y = scale_for_window(hwnd, 132);
-  const int list_header_y = scale_for_window(hwnd, 181);
-  const int list_y = scale_for_window(hwnd, 213);
+  const int processing_y = scale_for_window(hwnd, 91);
+  const int mode_y = scale_for_window(hwnd, 132);
+  const int strength_y = scale_for_window(hwnd, 173);
+  const int list_header_y = scale_for_window(hwnd, 222);
+  const int list_y = scale_for_window(hwnd, 254);
   const int footer_height = scale_for_window(hwnd, 62);
   const int list_height =
       std::max(scale_for_window(hwnd, 170), height - list_y - footer_height);
@@ -310,6 +311,20 @@ void layout_denoise_list_window(HWND hwnd) noexcept {
              scale_for_window(hwnd, 30), TRUE);
   MoveWindow(GetDlgItem(hwnd, kDescription), margin, description_y,
              width - margin * 2, scale_for_window(hwnd, 28), TRUE);
+  MoveWindow(GetDlgItem(hwnd, kProcessingLabel), margin,
+             processing_y + scale_for_window(hwnd, 7),
+             scale_for_window(hwnd, 108), scale_for_window(hwnd, 22), TRUE);
+  MoveWindow(GetDlgItem(hwnd, kCaptureEnabled),
+             margin + scale_for_window(hwnd, 112), processing_y,
+             scale_for_window(hwnd, 142), button_height, TRUE);
+  MoveWindow(GetDlgItem(hwnd, kPlaybackEnabled),
+             margin + scale_for_window(hwnd, 260), processing_y,
+             scale_for_window(hwnd, 142), button_height, TRUE);
+  MoveWindow(GetDlgItem(hwnd, kProcessingHint),
+             margin + scale_for_window(hwnd, 420),
+             processing_y + scale_for_window(hwnd, 7),
+             width - margin * 2 - scale_for_window(hwnd, 420),
+             scale_for_window(hwnd, 22), TRUE);
   MoveWindow(GetDlgItem(hwnd, kModeLabel), margin,
              mode_y + scale_for_window(hwnd, 7), scale_for_window(hwnd, 108),
              scale_for_window(hwnd, 22), TRUE);
@@ -439,8 +454,8 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
   const std::string search_text = current_search_text(hwnd);
   std::unordered_set<std::string> displayed_uids;
   const bool blacklist_mode = routing.mode == PlaybackListMode::Blacklist;
-  const auto suppression_mode =
-      state.runtime->services.audio_processor->settings().suppression_mode;
+  const auto settings = state.runtime->services.audio_processor->settings();
+  const auto suppression_mode = settings.suppression_mode;
   const char *suppression_label =
       suppression_mode == SuppressionMode::Natural  ? "Natural"
       : suppression_mode == SuppressionMode::Strong ? "Strong"
@@ -492,13 +507,16 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
     }
   }
 
+  const bool capture_active = settings.enabled && settings.capture_enabled;
+  const bool playback_active = settings.enabled && settings.playback_enabled;
   char status[320]{};
   std::snprintf(status, sizeof(status),
-                "%s mode  |  %s suppression  |  %zu shown  |  %zu blacklist  "
-                "|  %zu whitelist",
+                "Mic %s  |  Playback %s  |  %s  |  %s  |  %zu shown  |  "
+                "%zu active",
+                capture_active ? "on" : "off",
+                playback_active ? "on" : "off",
                 blacklist_mode ? "Blacklist" : "Whitelist", suppression_label,
-                visible_count, routing.blacklist_uids.size(),
-                routing.whitelist_uids.size());
+                visible_count, active_uids.size());
   SetWindowTextA(GetDlgItem(hwnd, kStatus), status);
   SetWindowTextA(GetDlgItem(hwnd, kActiveGroup),
                  blacklist_mode ? "Users to denoise" : "Users to bypass");
@@ -511,6 +529,15 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
                blacklist_mode ? BST_CHECKED : BST_UNCHECKED, 0);
   SendMessageA(GetDlgItem(hwnd, kModeWhitelist), BM_SETCHECK,
                blacklist_mode ? BST_UNCHECKED : BST_CHECKED, 0);
+  SendMessageA(GetDlgItem(hwnd, kCaptureEnabled), BM_SETCHECK,
+               capture_active ? BST_CHECKED : BST_UNCHECKED, 0);
+  SendMessageA(GetDlgItem(hwnd, kPlaybackEnabled), BM_SETCHECK,
+               playback_active ? BST_CHECKED : BST_UNCHECKED, 0);
+  SetWindowTextA(
+      GetDlgItem(hwnd, kProcessingHint),
+      settings.enabled
+          ? "Changes apply immediately and are saved automatically."
+          : "Both channels are paused; enable either switch to resume.");
   SendMessageA(GetDlgItem(hwnd, kStrengthNatural), BM_SETCHECK,
                suppression_mode == SuppressionMode::Natural ? BST_CHECKED
                                                             : BST_UNCHECKED,
@@ -637,6 +664,43 @@ void set_suppression_mode(HWND hwnd, SuppressionMode mode) {
   populate_denoise_list_window(hwnd, *state, services.router->snapshot());
 }
 
+void set_channel_processing_enabled(HWND hwnd, bool capture, bool enabled) {
+  auto *state = get_window_state(hwnd);
+  if (state == nullptr || state->runtime == nullptr ||
+      state->runtime->services.audio_processor == nullptr ||
+      state->runtime->services.router == nullptr) {
+    return;
+  }
+
+  auto &services = state->runtime->services;
+  const auto settings = services.audio_processor->settings();
+  const bool current =
+      settings.enabled &&
+      (capture ? settings.capture_enabled : settings.playback_enabled);
+  if (current != enabled) {
+    if (enabled && !settings.enabled) {
+      // Preserve the other channel's currently effective off state when the
+      // legacy global switch is resumed from this two-switch panel.
+      if (capture) {
+        services.audio_processor->set_playback_enabled(false);
+        services.audio_processor->set_capture_enabled(true);
+      } else {
+        services.audio_processor->set_capture_enabled(false);
+        services.audio_processor->set_playback_enabled(true);
+      }
+      services.audio_processor->set_enabled(true);
+    } else if (capture) {
+      services.audio_processor->set_capture_enabled(enabled);
+    } else {
+      services.audio_processor->set_playback_enabled(enabled);
+    }
+    if (services.config_changed != nullptr) {
+      services.config_changed();
+    }
+  }
+  populate_denoise_list_window(hwnd, *state, services.router->snapshot());
+}
+
 bool draw_action_button(HWND hwnd, const DRAWITEMSTRUCT *item) noexcept {
   if (item == nullptr || item->CtlType != ODT_BUTTON) {
     return false;
@@ -707,15 +771,35 @@ bool draw_action_button(HWND hwnd, const DRAWITEMSTRUCT *item) noexcept {
 }
 
 void create_child_controls(HWND hwnd) {
-  CreateWindowExA(0, "STATIC", "EasyDeNoise Playback Lists",
+  CreateWindowExA(0, "STATIC", "EasyDeNoise Settings",
                   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTitle)), nullptr,
                   nullptr);
   CreateWindowExA(0, "STATIC",
-                  "Choose who should be processed. Entries are matched by "
-                  "TeamSpeak unique ID and remain separate between modes.",
+                  "Control microphone and playback denoising, then choose "
+                  "which remote users playback filtering applies to.",
                   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDescription)),
+                  nullptr, nullptr);
+  CreateWindowExA(0, "STATIC", "Denoising", WS_CHILD | WS_VISIBLE, 0, 0, 0,
+                  0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kProcessingLabel)),
+                  nullptr, nullptr);
+  CreateWindowExA(
+      0, "BUTTON", "Microphone",
+      WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE |
+          WS_GROUP,
+      0, 0, 0, 0, hwnd,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCaptureEnabled)), nullptr,
+      nullptr);
+  CreateWindowExA(
+      0, "BUTTON", "Playback",
+      WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, 0, 0,
+      0, 0, hwnd,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kPlaybackEnabled)), nullptr,
+      nullptr);
+  CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kProcessingHint)),
                   nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "Playback policy", WS_CHILD | WS_VISIBLE, 0, 0,
                   0, 0, hwnd,
@@ -841,6 +925,21 @@ LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
     }
     auto &services = state->runtime->services;
     switch (LOWORD(w_param)) {
+    case kCaptureEnabled:
+      if (HIWORD(w_param) == BN_CLICKED) {
+        const bool enabled =
+            SendMessageA(GetDlgItem(hwnd, kCaptureEnabled), BM_GETCHECK, 0, 0) ==
+            BST_CHECKED;
+        set_channel_processing_enabled(hwnd, true, enabled);
+      }
+      return 0;
+    case kPlaybackEnabled:
+      if (HIWORD(w_param) == BN_CLICKED) {
+        const bool enabled = SendMessageA(GetDlgItem(hwnd, kPlaybackEnabled),
+                                          BM_GETCHECK, 0, 0) == BST_CHECKED;
+        set_channel_processing_enabled(hwnd, false, enabled);
+      }
+      return 0;
     case kSearch:
       if (HIWORD(w_param) == EN_CHANGE) {
         populate_denoise_list_window(hwnd, *state, services.router->snapshot());
@@ -928,8 +1027,8 @@ LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
     break;
   case WM_GETMINMAXINFO: {
     auto *minimum = reinterpret_cast<MINMAXINFO *>(l_param);
-    minimum->ptMinTrackSize.x = scale_for_window(hwnd, 820);
-    minimum->ptMinTrackSize.y = scale_for_window(hwnd, 540);
+    minimum->ptMinTrackSize.x = scale_for_window(hwnd, 860);
+    minimum->ptMinTrackSize.y = scale_for_window(hwnd, 600);
     return 0;
   }
   case WM_ERASEBKGND: {
@@ -1056,7 +1155,7 @@ HWND create_denoise_list_window(detail::PlaybackListWindowRuntime *runtime,
   HWND window = CreateWindowExA(
       WS_EX_CONTROLPARENT, kWindowClassName, kWindowTitle, WS_OVERLAPPEDWINDOW,
       CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(980, static_cast<int>(dpi), 96),
-      MulDiv(620, static_cast<int>(dpi), 96), nullptr, nullptr, instance,
+      MulDiv(680, static_cast<int>(dpi), 96), nullptr, nullptr, instance,
       state);
   if (window == nullptr) {
     delete state;

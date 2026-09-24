@@ -22,17 +22,14 @@
 #endif
 
 #ifndef TEAMSRN_VERSION
-#define TEAMSRN_VERSION "0.10.0"
+#define TEAMSRN_VERSION "0.11.0"
 #endif
 
 namespace {
 
 constexpr int kPluginApiVersion = 26;
-constexpr int kMenuToggleAll = 1;
-constexpr int kMenuToggleCapture = 2;
-constexpr int kMenuTogglePlayback = 3;
 constexpr int kMenuToggleClientPlaybackList = 4;
-constexpr int kMenuOpenPlaybackLists = 5;
+constexpr int kMenuOpenSettings = 5;
 
 TS3Functions g_ts3_functions{};
 char *g_plugin_id = nullptr;
@@ -504,27 +501,19 @@ PLUGINS_EXPORTDLL void ts3plugin_initMenus(PluginMenuItem ***menu_items,
   if (menu_items == nullptr) {
     return;
   }
-  constexpr std::size_t count = 6;
+  constexpr std::size_t count = 3;
   *menu_items = static_cast<PluginMenuItem **>(
       std::malloc(sizeof(PluginMenuItem *) * count));
   if (*menu_items == nullptr) {
     return;
   }
-  (*menu_items)[0] = create_menu_item(PLUGIN_MENU_TYPE_GLOBAL, kMenuToggleAll,
-                                      "Toggle EasyDeNoise");
+  (*menu_items)[0] =
+      create_menu_item(PLUGIN_MENU_TYPE_GLOBAL, kMenuOpenSettings,
+                       "EasyDeNoise Settings");
   (*menu_items)[1] =
-      create_menu_item(PLUGIN_MENU_TYPE_GLOBAL, kMenuToggleCapture,
-                       "Toggle Microphone EasyDeNoise");
-  (*menu_items)[2] =
-      create_menu_item(PLUGIN_MENU_TYPE_GLOBAL, kMenuTogglePlayback,
-                       "Toggle Playback EasyDeNoise");
-  (*menu_items)[3] =
-      create_menu_item(PLUGIN_MENU_TYPE_GLOBAL, kMenuOpenPlaybackLists,
-                       "EasyDeNoise Playback Lists");
-  (*menu_items)[4] =
       create_menu_item(PLUGIN_MENU_TYPE_CLIENT, kMenuToggleClientPlaybackList,
                        "Toggle EasyDeNoise Playback List");
-  (*menu_items)[5] = nullptr;
+  (*menu_items)[2] = nullptr;
   if (menu_icon != nullptr) {
     *menu_icon = nullptr;
   }
@@ -535,7 +524,7 @@ PLUGINS_EXPORTDLL void ts3plugin_onMenuItemEvent(uint64 server_id,
                                                  int menu_item_id,
                                                  uint64 selected_item_id) try {
   if (type == PLUGIN_MENU_TYPE_GLOBAL &&
-      menu_item_id == kMenuOpenPlaybackLists) {
+      menu_item_id == kMenuOpenSettings) {
     if (server_id == 0 &&
         g_ts3_functions.getCurrentServerConnectionHandlerID != nullptr) {
       server_id = g_ts3_functions.getCurrentServerConnectionHandlerID();
@@ -571,24 +560,6 @@ PLUGINS_EXPORTDLL void ts3plugin_onMenuItemEvent(uint64 server_id,
     print_denoise_list_status();
     return;
   }
-  if (type != PLUGIN_MENU_TYPE_GLOBAL) {
-    return;
-  }
-  switch (menu_item_id) {
-  case kMenuToggleAll:
-    g_audio_processor.toggle_enabled();
-    break;
-  case kMenuToggleCapture:
-    g_audio_processor.toggle_capture_enabled();
-    break;
-  case kMenuTogglePlayback:
-    g_audio_processor.toggle_playback_enabled();
-    break;
-  default:
-    return;
-  }
-  persist_plugin_config();
-  print_current_settings();
 } catch (...) {
   print_to_current_tab(
       "[TS3 EasyDeNoise] menu action failed due to an internal error");

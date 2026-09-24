@@ -1,6 +1,6 @@
 # TS3 EasyDeNoise Handoff
 
-Last reviewed: 2026-09-12
+Last reviewed: 2026-09-24
 
 ## Project Status
 
@@ -9,14 +9,15 @@ The project builds a native Windows x64 TeamSpeak 3 Client plugin using Plugin A
 Current plugin metadata:
 
 - Name: `TS3 EasyDeNoise`
-- Version: `0.10.0`
+- Version: `0.11.0`
 - Author: `yzzz272 and Codex`
 - Description: `A simple TeamSpeak 3 denoise plugin with blacklist and whitelist routing plus natural, standard, and strong suppression modes.`
 - Command keyword: `/rnnoise`
 - DLL filename: `teamspeak_rnoise_win64.dll` inside the install package
 - Original-code license: `Apache-2.0 with Commons-Clause-1.0`
 
-The latest locally built installable package is:
+The ignored local package below is the previous `0.10.0` build and must be
+rebuilt before distributing the current source:
 
 ```text
 dist/teamspeak_rnoise.ts3_plugin
@@ -99,16 +100,17 @@ samples processed under different policies never share a delay line.
 
 The code assumes TeamSpeak raw audio is 48 kHz. There is no resampler and the callback signature does not provide a sample-rate value.
 
-## Playback Lists UI
+## Settings UI
 
 The UI is a native Win32 window opened from either plugin settings or:
 
 ```text
-Plugins -> TS3 EasyDeNoise -> EasyDeNoise Playback Lists
+Plugins -> TS3 EasyDeNoise -> EasyDeNoise Settings
 ```
 
 It contains:
 
+- Separate microphone and playback denoising switches
 - A Blacklist/Whitelist segmented mode selector with a live explanation
 - A Natural/Standard/Strong suppression selector with a live explanation
 - A searchable, sorted list of currently visible remote clients
@@ -170,7 +172,8 @@ malformed or unsupported files leave the in-memory defaults unchanged.
 ## Source Map
 
 - `src/plugin_entry.cpp`: TeamSpeak exports, callbacks, menus, commands, configuration wiring, UID routing, and client prewarming.
-- `src/playback_list_window.h/.cpp`: dedicated Win32 UI thread, window lifecycle, responsive/DPI-aware layout, and playback-list interactions.
+- `src/playback_list_window.h/.cpp`: dedicated Win32 UI thread, window lifecycle,
+  channel switches, responsive/DPI-aware layout, and playback-list interactions.
 - `src/config_store.h/.cpp`: versioned configuration parsing and atomic persistence.
 - `src/audio_processor.h`: settings, stream state, and playback key declarations.
 - `src/audio_processor.cpp`: allocation-free steady-state RNNoise framing, PCM conversion, per-stream synchronization, and state cleanup.
@@ -182,7 +185,9 @@ malformed or unsupported files leave the in-memory defaults unchanged.
 - `tests/suppression_post_processor_tests.cpp`: strict Standard no-op, Natural speech-only mixing, Strong gate smoothing/reset, and mode parsing.
 - `tests/config_store_tests.cpp`: configuration round trip, legacy Standard fallback, UID escaping, corruption fallback, and path joining.
 - `tests/plugin_integration_tests.cpp`: dynamically loaded DLL exports with mocked TeamSpeak functions, callbacks, menus, cache lifecycle, strength command, and persisted reload.
-- `tests/plugin_ui_smoke_tests.cpp`: Win32 control presence, responsive geometry, routing/strength switching, duplicate-window reuse, close/reopen, non-blocking open, and clean shutdown.
+- `tests/plugin_ui_smoke_tests.cpp`: Win32 control presence, responsive geometry,
+  channel/routing/strength switching, duplicate-window reuse, close/reopen,
+  non-blocking open, and clean shutdown.
 - `tests/audio_processor_benchmark.cpp`: repeatable end-to-end timing for all three modes.
 - `third_party/rnnoise/`: vendored RNNoise source.
 - `sdk/`: local-only TeamSpeak 3 Client Plugin SDK checkout; ignored by Git and obtained separately from the official SDK repository.
@@ -252,12 +257,12 @@ Current package metadata is:
 Name = TS3 EasyDeNoise
 Type = Plugin
 Author = yzzz272 and Codex
-Version = 0.10.0
+Version = 0.11.0
 Platforms = win64
 Description = "A simple TeamSpeak 3 denoise plugin with blacklist and whitelist routing plus natural, standard, and strong suppression modes."
 ```
 
-Current artifact hashes (updated after packaging):
+Previous local `0.10.0` artifact hashes (replace after rebuilding):
 
 ```text
 dist/teamspeak_rnoise.dll

@@ -20,6 +20,8 @@ constexpr int kUiModeWhitelist = 207;
 constexpr int kUiStrengthNatural = 208;
 constexpr int kUiStrengthStandard = 209;
 constexpr int kUiStrengthStrong = 210;
+constexpr int kUiCaptureEnabled = 211;
+constexpr int kUiPlaybackEnabled = 212;
 constexpr int kUiStatus = 301;
 constexpr int kUiActiveGroup = 302;
 constexpr int kUiTitle = 303;
@@ -30,6 +32,8 @@ constexpr int kUiModeLabel = 307;
 constexpr int kUiSearchLabel = 308;
 constexpr int kUiStrengthLabel = 309;
 constexpr int kUiStrengthHint = 310;
+constexpr int kUiProcessingLabel = 311;
+constexpr int kUiProcessingHint = 312;
 
 #define CHECK(expression)                                                      \
   do {                                                                         \
@@ -46,7 +50,7 @@ using ShutdownFunction = void (*)();
 BOOL CALLBACK find_preview_window(HWND window, LPARAM result) {
   char title[128]{};
   GetWindowTextA(window, title, static_cast<int>(sizeof(title)));
-  if (std::strcmp(title, "TS3 EasyDeNoise Playback Lists") == 0) {
+  if (std::strcmp(title, "TS3 EasyDeNoise Settings") == 0) {
     *reinterpret_cast<HWND *>(result) = window;
     return FALSE;
   }
@@ -68,7 +72,7 @@ HWND wait_for_preview_window() {
 BOOL CALLBACK count_preview_windows(HWND window, LPARAM result) {
   char title[128]{};
   GetWindowTextA(window, title, static_cast<int>(sizeof(title)));
-  if (std::strcmp(title, "TS3 EasyDeNoise Playback Lists") == 0) {
+  if (std::strcmp(title, "TS3 EasyDeNoise Settings") == 0) {
     ++*reinterpret_cast<int *>(result);
   }
   return TRUE;
@@ -97,9 +101,11 @@ void check_layout(HWND window) {
                                 kUiTitle,           kUiDescription,
                                 kUiAvailableGroup,  kUiModeHint,
                                 kUiModeLabel,       kUiSearchLabel,
-                                kUiStrengthNatural, kUiStrengthStandard,
-                                kUiStrengthStrong,  kUiStrengthLabel,
-                                kUiStrengthHint};
+                                 kUiStrengthNatural, kUiStrengthStandard,
+                                 kUiStrengthStrong,  kUiStrengthLabel,
+                                 kUiStrengthHint,    kUiCaptureEnabled,
+                                 kUiPlaybackEnabled, kUiProcessingLabel,
+                                 kUiProcessingHint};
   for (const int id : required_controls) {
     const RECT rect = child_rect(window, id);
     CHECK(rect.left >= client.left);
@@ -214,6 +220,16 @@ int main(int argc, char **argv) {
   check_layout(window);
   CHECK(SendMessageA(GetDlgItem(window, kUiStrengthStandard), BM_GETCHECK, 0,
                      0) == BST_CHECKED);
+  CHECK(SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_GETCHECK, 0, 0) ==
+        BST_CHECKED);
+  CHECK(SendMessageA(GetDlgItem(window, kUiPlaybackEnabled), BM_GETCHECK, 0,
+                     0) == BST_CHECKED);
+  SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_CLICK, 0, 0);
+  CHECK(SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_GETCHECK, 0, 0) ==
+        BST_UNCHECKED);
+  SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_CLICK, 0, 0);
+  CHECK(SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_GETCHECK, 0, 0) ==
+        BST_CHECKED);
 
   configure(nullptr, nullptr);
   int matching_windows = 0;

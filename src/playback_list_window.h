@@ -22,6 +22,8 @@ inline constexpr int kModeWhitelist = 207;
 inline constexpr int kStrengthNatural = 208;
 inline constexpr int kStrengthStandard = 209;
 inline constexpr int kStrengthStrong = 210;
+inline constexpr int kCaptureEnabled = 211;
+inline constexpr int kPlaybackEnabled = 212;
 inline constexpr int kStatus = 301;
 inline constexpr int kActiveGroup = 302;
 inline constexpr int kTitle = 303;
@@ -32,7 +34,9 @@ inline constexpr int kModeLabel = 307;
 inline constexpr int kSearchLabel = 308;
 inline constexpr int kStrengthLabel = 309;
 inline constexpr int kStrengthHint = 310;
-inline constexpr const char *kWindowTitle = "TS3 EasyDeNoise Playback Lists";
+inline constexpr int kProcessingLabel = 311;
+inline constexpr int kProcessingHint = 312;
+inline constexpr const char *kWindowTitle = "TS3 EasyDeNoise Settings";
 } // namespace playback_list_ui
 
 struct PlaybackListWindowServices {
