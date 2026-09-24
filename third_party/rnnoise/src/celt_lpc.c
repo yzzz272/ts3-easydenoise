@@ -101,9 +101,12 @@ int rnn_autocorr(
    int fastN=n-lag;
    int shift;
    const opus_val16 *xptr;
-   opus_val16 xx[n];
+   opus_val16 xx[PITCH_AUTOCORR_MAX_SAMPLES];
    celt_assert(n>0);
+   celt_assert(n<=PITCH_AUTOCORR_MAX_SAMPLES);
    celt_assert(overlap>=0);
+   if (n <= 0 || n > PITCH_AUTOCORR_MAX_SAMPLES)
+      return 0;
    if (overlap == 0)
    {
       xptr = x;

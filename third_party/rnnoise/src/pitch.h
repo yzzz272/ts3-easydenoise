@@ -38,6 +38,12 @@
 //#include "cpu_support.h"
 #include "arch.h"
 
+#define PITCH_MIN_PERIOD 60
+#define PITCH_MAX_PERIOD 768
+#define PITCH_FRAME_SIZE 960
+#define PITCH_BUF_SIZE (PITCH_MAX_PERIOD + PITCH_FRAME_SIZE)
+#define PITCH_AUTOCORR_MAX_SAMPLES (PITCH_BUF_SIZE / 2)
+
 void rnn_pitch_downsample(celt_sig *x[], opus_val16 *x_lp,
       int len, int C);
 

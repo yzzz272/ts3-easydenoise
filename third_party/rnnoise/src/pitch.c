@@ -283,6 +283,9 @@ void rnn_pitch_search(const opus_val16 *x_lp, opus_val16 *y,
    int i, j;
    int lag;
    int best_pitch[2]={0,0};
+   opus_val16 x_lp4[PITCH_FRAME_SIZE >> 2];
+   opus_val16 y_lp4[(PITCH_FRAME_SIZE + PITCH_MAX_PERIOD) >> 2];
+   opus_val32 xcorr[PITCH_MAX_PERIOD >> 1];
 #ifdef FIXED_POINT
    opus_val32 maxcorr;
    opus_val32 xmax, ymax;
@@ -290,13 +293,17 @@ void rnn_pitch_search(const opus_val16 *x_lp, opus_val16 *y,
 #endif
    int offset;
 
-   celt_assert(len>0);
-   celt_assert(max_pitch>0);
+   if (pitch == NULL)
+      return;
+   celt_assert(len > 0 && len <= PITCH_FRAME_SIZE);
+   celt_assert(max_pitch > 0 && max_pitch <= PITCH_MAX_PERIOD);
+   if (len <= 0 || len > PITCH_FRAME_SIZE ||
+       max_pitch <= 0 || max_pitch > PITCH_MAX_PERIOD)
+   {
+      *pitch = 0;
+      return;
+   }
    lag = len+max_pitch;
-
-   opus_val16 x_lp4[len>>2];
-   opus_val16 y_lp4[lag>>2];
-   opus_val32 xcorr[max_pitch>>1];
 
    /* Downsample by 2 again */
    for (j=0;j<len>>2;j++)
@@ -428,6 +435,15 @@ opus_val16 rnn_remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
    opus_val32 best_xy, best_yy;
    int offset;
    int minperiod0;
+   opus_val32 yy_lookup[(PITCH_MAX_PERIOD >> 1) + 1];
+
+   if (T0_ == NULL)
+      return prev_gain;
+   celt_assert(maxperiod > 0 && maxperiod <= PITCH_MAX_PERIOD);
+   celt_assert(minperiod >= 0 && minperiod <= maxperiod);
+   if (maxperiod <= 0 || maxperiod > PITCH_MAX_PERIOD ||
+       minperiod < 0 || minperiod > maxperiod)
+      return prev_gain;
 
    minperiod0 = minperiod;
    maxperiod /= 2;
@@ -440,7 +456,6 @@ opus_val16 rnn_remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
       *T0_=maxperiod-1;
 
    T = T0 = *T0_;
-   opus_val32 yy_lookup[maxperiod+1];
    dual_inner_prod(x, x, x-T0, N, &xx, &xy);
    yy_lookup[0] = xx;
    yy=xx;
