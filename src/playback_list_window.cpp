@@ -20,6 +20,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -706,85 +709,111 @@ bool draw_action_button(HWND hwnd, const DRAWITEMSTRUCT *item) noexcept {
 void create_child_controls(HWND hwnd) {
   CreateWindowExA(0, "STATIC", "EasyDeNoise Playback Lists",
                   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(kTitle), nullptr, nullptr);
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTitle)), nullptr,
+                  nullptr);
   CreateWindowExA(0, "STATIC",
                   "Choose who should be processed. Entries are matched by "
                   "TeamSpeak unique ID and remain separate between modes.",
                   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(kDescription), nullptr, nullptr);
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDescription)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "Playback policy", WS_CHILD | WS_VISIBLE, 0, 0,
-                  0, 0, hwnd, reinterpret_cast<HMENU>(kModeLabel), nullptr,
-                  nullptr);
+                  0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeLabel)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Blacklist",
                   WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
                       WS_GROUP | WS_TABSTOP,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kModeBlacklist),
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeBlacklist)),
                   nullptr, nullptr);
   CreateWindowExA(
       0, "BUTTON", "Whitelist",
       WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 0,
-      0, 0, 0, hwnd, reinterpret_cast<HMENU>(kModeWhitelist), nullptr, nullptr);
+      0, 0, 0, hwnd,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeWhitelist)), nullptr,
+      nullptr);
   CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(kModeHint), nullptr, nullptr);
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeHint)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "Suppression", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kStrengthLabel), nullptr,
-                  nullptr);
+                  hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthLabel)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Natural",
                   WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
                       WS_GROUP | WS_TABSTOP,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kStrengthNatural),
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthNatural)),
                   nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Standard",
                   WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
                       WS_TABSTOP,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kStrengthStandard),
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(
+                      static_cast<INT_PTR>(kStrengthStandard)),
                   nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Strong",
                   WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
                       WS_TABSTOP,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kStrengthStrong),
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthStrong)),
                   nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(kStrengthHint), nullptr, nullptr);
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthHint)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "Available clients", WS_CHILD | WS_VISIBLE, 0, 0,
-                  0, 0, hwnd, reinterpret_cast<HMENU>(kAvailableGroup), nullptr,
-                  nullptr);
+                  0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAvailableGroup)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "Search", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kSearchLabel), nullptr,
-                  nullptr);
+                  hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSearchLabel)),
+                  nullptr, nullptr);
   CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0,
-                  0, hwnd, reinterpret_cast<HMENU>(kSearch), nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Active list", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kActiveGroup), nullptr,
+                  0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSearch)), nullptr,
                   nullptr);
-  CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY |
-                      LBS_NOINTEGRALHEIGHT,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kVisibleClients),
+  CreateWindowExA(0, "STATIC", "Active list", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
+                  hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kActiveGroup)),
                   nullptr, nullptr);
   CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY |
                       LBS_NOINTEGRALHEIGHT,
-                  0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(kActiveList),
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kVisibleClients)),
+                  nullptr, nullptr);
+  CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "",
+                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY |
+                      LBS_NOINTEGRALHEIGHT,
+                  0, 0, 0, 0, hwnd,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kActiveList)),
                   nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Add  >",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kAdd), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAdd)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "<  Remove",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kRemove), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRemove)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Clear list",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kClear), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClear)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Refresh",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kRefresh), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRefresh)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "BUTTON", "Close",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kClose), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClose)),
+                  nullptr, nullptr);
   CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(kStatus), nullptr, nullptr);
+                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatus)),
+                  nullptr, nullptr);
 }
 
 LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
