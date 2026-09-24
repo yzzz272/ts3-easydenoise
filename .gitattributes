@@ -1,0 +1,22 @@
+* text=auto
+
+.gitattributes text eol=lf
+.gitignore text eol=lf
+LICENSE text eol=lf
+NOTICE text eol=lf
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.ini text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+third_party/rnnoise/COPYING text eol=lf
+third_party/rnnoise/README text eol=lf
+
+*.bmp binary
+*.dll binary
+*.exe binary
+*.ts3_plugin binary
+*.zip binary

@@ -1,0 +1,37 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check out TeamSpeak Plugin SDK
+        uses: actions/checkout@v4
+        with:
+          repository: teamspeak/ts3client-pluginsdk
+          ref: "26"
+          path: sdk
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build
+          -A x64
+          -DTEAMSRN_BUILD_TESTS=ON
+          -DTEAMSRN_BUILD_BENCHMARKS=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

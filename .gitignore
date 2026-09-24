@@ -1,0 +1,49 @@
+# Local build and packaging output
+/build/
+/out/
+/dist/
+/cmake-build-*/
+
+# Downloaded toolchains and development-only reference material
+/tools/
+/external/
+/sdk/
+/include/
+
+# CMake and IDE state
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/CTestTestfile.cmake
+/CMakeUserPresets.json
+/.vs/
+/.vscode/
+/.idea/
+*.user
+*.suo
+
+# Compiler and linker output
+*.obj
+*.o
+*.pdb
+*.ilk
+*.dll
+*.exe
+*.lib
+*.a
+*.exp
+
+# TeamSpeak release packages are published through GitHub Releases
+*.ts3_plugin
+
+# Runtime/test state
+/teamspeak_rnoise.ini
+/teamspeak_rnoise.ini.tmp
+/teamspeak_rnoise_*_config_test.ini
+/teamspeak_rnoise_*_config_test.ini.tmp
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp

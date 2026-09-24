@@ -1,0 +1,14 @@
+TS3 EasyDeNoise
+Copyright 2026 yzzz272
+
+Licensed under the Apache License, Version 2.0, subject to the Commons Clause
+License Condition v1.0 included in the LICENSE file.
+
+This product includes RNNoise software developed by Mozilla, Jean-Marc Valin,
+the Xiph.Org Foundation, Mark Borgerding, and other RNNoise contributors. See
+third_party/rnnoise/COPYING for the complete third-party license notice.
+
+The TeamSpeak 3 Client Plugin SDK interface headers are obtained separately
+and remain copyright TeamSpeak Systems GmbH. TeamSpeak is a trademark of its
+respective owner. This project is not affiliated with or endorsed by
+TeamSpeak Systems GmbH.
