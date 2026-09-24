@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-test-release:
+    runs-on: windows-2022
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5.1.0
+
+      - name: Check out TeamSpeak Plugin SDK
+        uses: actions/checkout@v5.1.0
+        with:
+          repository: teamspeak/ts3client-pluginsdk
+          ref: "26"
+          path: sdk
+
+      - name: Validate tag and project version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Release tags must use the form vMAJOR.MINOR.PATCH."
+          }
+
+          $versionMatch = Select-String -Path CMakeLists.txt `
+            -Pattern 'project\(TeamspeakRNoise VERSION (\d+\.\d+\.\d+)' | `
+            Select-Object -First 1
+          if ($null -eq $versionMatch) {
+            throw "Could not read the project version from CMakeLists.txt."
+          }
+
+          $projectVersion = $versionMatch.Matches[0].Groups[1].Value
+          if ($tag.Substring(1) -ne $projectVersion) {
+            throw "Tag $tag does not match project version $projectVersion."
+          }
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build
+          -A x64
+          -DTEAMSRN_BUILD_TESTS=ON
+          -DTEAMSRN_BUILD_BENCHMARKS=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assetRoot = Join-Path $PWD "release-assets"
+          $packageRoot = Join-Path $PWD "release-package"
+          $pluginDirectory = Join-Path $packageRoot "plugins"
+
+          New-Item -ItemType Directory -Path $assetRoot, $pluginDirectory `
+            -Force | Out-Null
+
+          $builtDll = Join-Path $PWD "build/Release/teamspeak_rnoise.dll"
+          $releaseDll = Join-Path $assetRoot "teamspeak_rnoise_win64.dll"
+          Copy-Item -LiteralPath $builtDll -Destination $releaseDll
+          Copy-Item -LiteralPath (Join-Path $PWD "build/package.ini") `
+            -Destination (Join-Path $packageRoot "package.ini")
+          Copy-Item -LiteralPath $builtDll `
+            -Destination (Join-Path $pluginDirectory "teamspeak_rnoise_win64.dll")
+
+          $zipPath = Join-Path $assetRoot "TS3-EasyDeNoise-$tag-win64.zip"
+          $installerPath = Join-Path $assetRoot `
+            "TS3-EasyDeNoise-$tag-win64.ts3_plugin"
+          Compress-Archive -Path (Join-Path $packageRoot "*") `
+            -DestinationPath $zipPath -CompressionLevel Optimal
+          Move-Item -LiteralPath $zipPath -Destination $installerPath
+
+          $checksumPath = Join-Path $assetRoot "SHA256SUMS.txt"
+          Get-ChildItem -LiteralPath $assetRoot -File |
+            Sort-Object Name |
+            ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+              "$($hash.ToLowerInvariant())  $($_.Name)"
+            } | Set-Content -LiteralPath $checksumPath -Encoding ascii
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assets = Get-ChildItem -LiteralPath release-assets -File |
+            Sort-Object Name |
+            Select-Object -ExpandProperty FullName
+
+          & gh release create $tag --verify-tag --generate-notes `
+            --title "TS3 EasyDeNoise $tag" @assets
+          if ($LASTEXITCODE -ne 0) {
+            throw "GitHub release creation failed."
+          }

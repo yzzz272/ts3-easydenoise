@@ -1,0 +1,6 @@
+Name = TS3 EasyDeNoise
+Type = Plugin
+Author = yzzz272 and Codex
+Version = @PROJECT_VERSION@
+Platforms = win64
+Description = "A simple TeamSpeak 3 denoise plugin with blacklist and whitelist routing plus natural, standard, and strong suppression modes."

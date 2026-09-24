@@ -105,6 +105,13 @@ duplicate-window reuse, close/reopen, resizing, and clean thread shutdown.
 Every push and pull request is also built and tested on Windows Server 2022 by
 the workflow in `.github/workflows/windows.yml`.
 
+## Releases
+
+Pushing a version tag that matches the CMake project version creates a GitHub
+Release automatically. For example, version `0.10.0` uses tag `v0.10.0`.
+The release workflow rebuilds and tests the project, then publishes the
+installable `.ts3_plugin`, the standalone Win64 DLL, and SHA-256 checksums.
+
 ## Third-Party Code
 
 - TeamSpeak 3 Client Plugin SDK API 26 headers are obtained separately from
