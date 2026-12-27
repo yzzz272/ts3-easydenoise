@@ -4,7 +4,7 @@ TS3 EasyDeNoise is a TeamSpeak 3 denoise plugin with per-user playback routing
 and three suppression strengths.
 
 - playback audio with one RNNoise state per remote client,
-- captured microphone audio before it is sent, when manually enabled.
+- captured microphone audio before it is sent, with a separate on/off switch.
 
 The plugin targets Windows x64 and TeamSpeak 3 Client Plugin API 26.
 
@@ -79,10 +79,13 @@ It also adds a client context menu item named `Toggle EasyDeNoise Playback List`
 
 ## Settings Panel
 
-The resizable native Windows panel combines microphone/playback switches,
-playback-mode guidance, a Natural/Standard/Strong suppression selector, client
-search, active-list status, double-click add/remove actions, and confirmation
-before clearing a list. It runs on a dedicated UI thread, responds to
+The resizable native Windows panel separates microphone and playback controls
+from the speaker lists. Playback applies to **Listed speakers only** (blacklist)
+or **Everyone except listed speakers** (whitelist). The active list shows its
+effect and entry count. Search filters connected speakers; use the buttons or
+double-click to add or remove entries. Clearing the active list requires
+confirmation. Tab moves between controls, arrow keys select radio options,
+and Esc closes the panel. It runs on a dedicated UI thread, responds to
 per-monitor DPI changes, and reuses an existing window instead of opening
 duplicates. Opening it from either TeamSpeak menu path returns immediately and
 does not start a nested message loop on a host callback thread.

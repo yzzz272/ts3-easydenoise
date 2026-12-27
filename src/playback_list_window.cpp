@@ -1,14 +1,15 @@
 #include "playback_list_window.h"
 
+#if defined(_WIN32)
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <condition_variable>
 #include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <new>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <utility>
@@ -16,7 +17,6 @@
 
 #include "teamspeak/public_errors.h"
 
-#if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -80,8 +80,6 @@ struct DenoiseListWindowState {
   HFONT title_font = nullptr;
   HFONT body_font = nullptr;
   HFONT label_font = nullptr;
-  HBRUSH background_brush = nullptr;
-  HBRUSH field_brush = nullptr;
 };
 
 std::string lowercase_ascii(std::string value) {
@@ -264,10 +262,11 @@ void apply_window_fonts(HWND hwnd, DenoiseListWindowState *state) noexcept {
       reinterpret_cast<LPARAM>(state->body_font));
   SendMessageA(GetDlgItem(hwnd, kTitle), WM_SETFONT,
                reinterpret_cast<WPARAM>(state->title_font), TRUE);
-  SendMessageA(GetDlgItem(hwnd, kAvailableGroup), WM_SETFONT,
-               reinterpret_cast<WPARAM>(state->label_font), TRUE);
-  SendMessageA(GetDlgItem(hwnd, kActiveGroup), WM_SETFONT,
-               reinterpret_cast<WPARAM>(state->label_font), TRUE);
+  for (const int id : {kProcessingLabel, kStrengthLabel, kModeLabel,
+                       kAvailableGroup, kActiveGroup}) {
+    SendMessageA(GetDlgItem(hwnd, id), WM_SETFONT,
+                 reinterpret_cast<WPARAM>(state->label_font), TRUE);
+  }
 }
 
 void recreate_window_fonts(HWND hwnd, DenoiseListWindowState *state) noexcept {
@@ -276,125 +275,65 @@ void recreate_window_fonts(HWND hwnd, DenoiseListWindowState *state) noexcept {
   }
   delete_window_fonts(state);
   state->title_font = create_ui_font(state->dpi, 18, FW_SEMIBOLD);
-  state->body_font = create_ui_font(state->dpi, 9, FW_NORMAL);
+  state->body_font = create_ui_font(state->dpi, 10, FW_NORMAL);
   state->label_font = create_ui_font(state->dpi, 10, FW_SEMIBOLD);
   apply_window_fonts(hwnd, state);
 }
 
 void layout_denoise_list_window(HWND hwnd) noexcept {
-  RECT client_rect{};
-  if (!GetClientRect(hwnd, &client_rect)) {
+  RECT client{};
+  if (!GetClientRect(hwnd, &client)) {
     return;
   }
-  const int width = client_rect.right - client_rect.left;
-  const int height = client_rect.bottom - client_rect.top;
-  const int margin = scale_for_window(hwnd, 24);
-  const int control_gap = scale_for_window(hwnd, 132);
-  const int column_width = std::max(scale_for_window(hwnd, 220),
-                                    (width - margin * 2 - control_gap) / 2);
-  const int right_x = margin + column_width + control_gap;
-  const int title_y = scale_for_window(hwnd, 16);
-  const int description_y = scale_for_window(hwnd, 52);
-  const int processing_y = scale_for_window(hwnd, 91);
-  const int mode_y = scale_for_window(hwnd, 132);
-  const int strength_y = scale_for_window(hwnd, 173);
-  const int list_header_y = scale_for_window(hwnd, 222);
-  const int list_y = scale_for_window(hwnd, 254);
-  const int footer_height = scale_for_window(hwnd, 62);
-  const int list_height =
-      std::max(scale_for_window(hwnd, 170), height - list_y - footer_height);
-  const int button_width = scale_for_window(hwnd, 96);
-  const int button_height = scale_for_window(hwnd, 34);
-  const int center_x = margin + column_width + (control_gap - button_width) / 2;
+  const auto s = [hwnd](int value) { return scale_for_window(hwnd, value); };
+  const int margin = s(24);
+  const int gap = s(24);
+  const int content_width = static_cast<int>(client.right) - margin * 2;
+  const int column = (content_width - gap) / 2;
+  const int right_x = margin + column + gap;
+  const int control_x = margin + s(140);
+  const int list_y = s(270);
+  const int footer_y = static_cast<int>(client.bottom) - s(52);
+  const int actions_y = footer_y - s(65);
+  const int list_height = std::max(0, actions_y - s(9) - list_y);
+  const int button_height = s(31);
+  const auto place = [hwnd](int id, int x, int y, int width, int height) {
+    MoveWindow(GetDlgItem(hwnd, id), x, y, std::max(0, width), height, TRUE);
+  };
 
-  MoveWindow(GetDlgItem(hwnd, kTitle), margin, title_y, width - margin * 2,
-             scale_for_window(hwnd, 30), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kDescription), margin, description_y,
-             width - margin * 2, scale_for_window(hwnd, 28), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kProcessingLabel), margin,
-             processing_y + scale_for_window(hwnd, 7),
-             scale_for_window(hwnd, 108), scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kCaptureEnabled),
-             margin + scale_for_window(hwnd, 112), processing_y,
-             scale_for_window(hwnd, 142), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kPlaybackEnabled),
-             margin + scale_for_window(hwnd, 260), processing_y,
-             scale_for_window(hwnd, 142), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kProcessingHint),
-             margin + scale_for_window(hwnd, 420),
-             processing_y + scale_for_window(hwnd, 7),
-             width - margin * 2 - scale_for_window(hwnd, 420),
-             scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kModeLabel), margin,
-             mode_y + scale_for_window(hwnd, 7), scale_for_window(hwnd, 108),
-             scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kModeBlacklist),
-             margin + scale_for_window(hwnd, 112), mode_y,
-             scale_for_window(hwnd, 110), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kModeWhitelist),
-             margin + scale_for_window(hwnd, 228), mode_y,
-             scale_for_window(hwnd, 110), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kModeHint), margin + scale_for_window(hwnd, 356),
-             mode_y + scale_for_window(hwnd, 7),
-             width - margin * 2 - scale_for_window(hwnd, 356),
-             scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStrengthLabel), margin,
-             strength_y + scale_for_window(hwnd, 7),
-             scale_for_window(hwnd, 108), scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStrengthNatural),
-             margin + scale_for_window(hwnd, 112), strength_y,
-             scale_for_window(hwnd, 100), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStrengthStandard),
-             margin + scale_for_window(hwnd, 218), strength_y,
-             scale_for_window(hwnd, 100), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStrengthStrong),
-             margin + scale_for_window(hwnd, 324), strength_y,
-             scale_for_window(hwnd, 100), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStrengthHint),
-             margin + scale_for_window(hwnd, 440),
-             strength_y + scale_for_window(hwnd, 7),
-             width - margin * 2 - scale_for_window(hwnd, 440),
-             scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kAvailableGroup), margin, list_header_y,
-             scale_for_window(hwnd, 128), scale_for_window(hwnd, 24), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kSearchLabel),
-             margin + scale_for_window(hwnd, 136),
-             list_header_y + scale_for_window(hwnd, 2),
-             scale_for_window(hwnd, 50), scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kSearch), margin + scale_for_window(hwnd, 188),
-             list_header_y - scale_for_window(hwnd, 3),
-             column_width - scale_for_window(hwnd, 188),
-             scale_for_window(hwnd, 29), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kActiveGroup), right_x, list_header_y,
-             column_width - scale_for_window(hwnd, 94),
-             scale_for_window(hwnd, 24), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kClear),
-             right_x + column_width - scale_for_window(hwnd, 88),
-             list_header_y - scale_for_window(hwnd, 3),
-             scale_for_window(hwnd, 88), scale_for_window(hwnd, 29), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kVisibleClients), margin, list_y, column_width,
-             list_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kActiveList), right_x, list_y, column_width,
-             list_height, TRUE);
+  place(kTitle, margin, s(16), content_width, s(31));
+  place(kDescription, margin, s(50), content_width, s(21));
+  place(kProcessingLabel, margin, s(88), s(132), s(22));
+  place(kCaptureEnabled, control_x, s(81), s(135), s(32));
+  place(kPlaybackEnabled, control_x + s(140), s(81), s(131), s(32));
+  place(kProcessingHint, control_x + s(276), s(88),
+        content_width - s(416), s(36));
 
-  const int center_y =
-      list_y + list_height / 2 - button_height - scale_for_window(hwnd, 6);
-  MoveWindow(GetDlgItem(hwnd, kAdd), center_x, center_y, button_width,
-             button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kRemove), center_x,
-             center_y + button_height + scale_for_window(hwnd, 12),
-             button_width, button_height, TRUE);
+  place(kStrengthLabel, margin, s(130), s(132), s(22));
+  place(kStrengthNatural, control_x, s(123), s(78), s(32));
+  place(kStrengthStandard, control_x + s(83), s(123), s(86), s(32));
+  place(kStrengthStrong, control_x + s(174), s(123), s(68), s(32));
+  place(kStrengthHint, control_x + s(249), s(127),
+        content_width - s(389), s(36));
 
-  const int footer_y = list_y + list_height + scale_for_window(hwnd, 14);
-  MoveWindow(GetDlgItem(hwnd, kRefresh), margin, footer_y,
-             scale_for_window(hwnd, 92), button_height, TRUE);
-  MoveWindow(GetDlgItem(hwnd, kStatus), margin + scale_for_window(hwnd, 108),
-             footer_y + scale_for_window(hwnd, 7),
-             width - margin * 2 - scale_for_window(hwnd, 222),
-             scale_for_window(hwnd, 22), TRUE);
-  MoveWindow(GetDlgItem(hwnd, kClose),
-             width - margin - scale_for_window(hwnd, 98), footer_y,
-             scale_for_window(hwnd, 98), button_height, TRUE);
+  place(kModeLabel, margin, s(172), s(132), s(22));
+  place(kModeBlacklist, control_x, s(165), s(150), s(32));
+  place(kModeWhitelist, control_x + s(158), s(165), s(220), s(32));
+
+  place(kAvailableGroup, margin, s(212), column, s(23));
+  place(kActiveGroup, right_x, s(212), column, s(23));
+  place(kSearchLabel, margin, s(241), s(54), s(22));
+  place(kSearch, margin + s(56), s(237), column - s(56), s(27));
+  place(kModeHint, right_x, s(237), column, s(33));
+  place(kVisibleClients, margin, list_y, column, list_height);
+  place(kActiveList, right_x, list_y, column, list_height);
+
+  place(kAdd, margin, actions_y, s(104), button_height);
+  place(kRefresh, margin + s(112), actions_y, s(80), button_height);
+  place(kRemove, right_x, actions_y, s(84), button_height);
+  place(kClear, right_x + s(92), actions_y, s(86), button_height);
+  place(kStatus, margin, actions_y + s(37), column, s(21));
+  place(kClose, margin + content_width - s(88), footer_y, s(88), button_height);
 }
 
 std::string current_search_text(HWND hwnd) {
@@ -421,19 +360,11 @@ void free_listbox_uid_items(HWND listbox) noexcept {
 }
 
 void listbox_add_client(HWND listbox, const ClientDisplay &client,
-                        const PlaybackRoutingSnapshot &routing) {
+                        const std::unordered_set<std::string> &active_uids) {
   std::string label =
       client.nickname + "  (ID " + std::to_string(client.client_id) + ")";
-  if (!client.uid.empty()) {
-    const bool in_blacklist = is_uid_in_set(routing.blacklist_uids, client.uid);
-    const bool in_whitelist = is_uid_in_set(routing.whitelist_uids, client.uid);
-    if (in_blacklist && in_whitelist) {
-      label += " [blacklist, whitelist]";
-    } else if (in_blacklist) {
-      label += " [blacklist]";
-    } else if (in_whitelist) {
-      label += " [whitelist]";
-    }
+  if (is_uid_in_set(active_uids, client.uid)) {
+    label += " [in list]";
   }
   const LRESULT index = SendMessageA(listbox, LB_ADDSTRING, 0,
                                      reinterpret_cast<LPARAM>(label.c_str()));
@@ -456,10 +387,6 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
   const bool blacklist_mode = routing.mode == PlaybackListMode::Blacklist;
   const auto settings = state.runtime->services.audio_processor->settings();
   const auto suppression_mode = settings.suppression_mode;
-  const char *suppression_label =
-      suppression_mode == SuppressionMode::Natural  ? "Natural"
-      : suppression_mode == SuppressionMode::Strong ? "Strong"
-                                                    : "Standard";
   state.displayed_mode = routing.mode;
   const auto &active_uids =
       blacklist_mode ? routing.blacklist_uids : routing.whitelist_uids;
@@ -469,7 +396,7 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
         client.search_key.find(search_text) == std::string::npos) {
       continue;
     }
-    listbox_add_client(clients_list, client, routing);
+    listbox_add_client(clients_list, client, active_uids);
     ++visible_count;
   }
 
@@ -509,22 +436,36 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
 
   const bool capture_active = settings.enabled && settings.capture_enabled;
   const bool playback_active = settings.enabled && settings.playback_enabled;
-  char status[320]{};
-  std::snprintf(status, sizeof(status),
-                "Mic %s  |  Playback %s  |  %s  |  %s  |  %zu shown  |  "
-                "%zu active",
-                capture_active ? "on" : "off",
-                playback_active ? "on" : "off",
-                blacklist_mode ? "Blacklist" : "Whitelist", suppression_label,
-                visible_count, active_uids.size());
-  SetWindowTextA(GetDlgItem(hwnd, kStatus), status);
-  SetWindowTextA(GetDlgItem(hwnd, kActiveGroup),
-                 blacklist_mode ? "Users to denoise" : "Users to bypass");
-  SetWindowTextA(
-      GetDlgItem(hwnd, kModeHint),
-      blacklist_mode
-          ? "Only listed users are denoised; everyone else is unchanged."
-          : "Everyone is denoised except users in this list.");
+  char heading[96]{};
+  if (search_text.empty()) {
+    std::snprintf(heading, sizeof(heading), "Connected speakers (%zu)",
+                  state.clients.size());
+  } else {
+    std::snprintf(heading, sizeof(heading), "Connected speakers (%zu of %zu)",
+                  visible_count, state.clients.size());
+  }
+  SetWindowTextA(GetDlgItem(hwnd, kAvailableGroup), heading);
+  std::snprintf(heading, sizeof(heading), "%s (%zu)",
+                blacklist_mode ? "Speakers to denoise" : "Speakers to bypass",
+                active_uids.size());
+  SetWindowTextA(GetDlgItem(hwnd, kActiveGroup), heading);
+  const char *search_hint = "";
+  if (visible_count == 0) {
+    search_hint = state.clients.empty() ? "No connected speakers."
+                                        : "No matches. Try a different search.";
+  }
+  SetWindowTextA(GetDlgItem(hwnd, kStatus), search_hint);
+  const char *rule_hint = "Playback denoising is off.";
+  if (playback_active) {
+    if (blacklist_mode) {
+      rule_hint = active_uids.empty() ? "Add speakers to denoise their audio."
+                                      : "Everyone else is left unchanged.";
+    } else {
+      rule_hint = active_uids.empty() ? "All speakers are denoised."
+                                      : "Everyone else is denoised.";
+    }
+  }
+  SetWindowTextA(GetDlgItem(hwnd, kModeHint), rule_hint);
   SendMessageA(GetDlgItem(hwnd, kModeBlacklist), BM_SETCHECK,
                blacklist_mode ? BST_CHECKED : BST_UNCHECKED, 0);
   SendMessageA(GetDlgItem(hwnd, kModeWhitelist), BM_SETCHECK,
@@ -536,8 +477,8 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
   SetWindowTextA(
       GetDlgItem(hwnd, kProcessingHint),
       settings.enabled
-          ? "Changes apply immediately and are saved automatically."
-          : "Both channels are paused; enable either switch to resume.");
+          ? "Changes apply immediately."
+          : "Paused. Check either option to resume.");
   SendMessageA(GetDlgItem(hwnd, kStrengthNatural), BM_SETCHECK,
                suppression_mode == SuppressionMode::Natural ? BST_CHECKED
                                                             : BST_UNCHECKED,
@@ -557,9 +498,18 @@ void populate_denoise_list_window(HWND hwnd, DenoiseListWindowState &state,
           ? "Smoothly reduces more residual noise between words."
           : "Original RNNoise output with no additional processing.";
   SetWindowTextA(GetDlgItem(hwnd, kStrengthHint), strength_hint);
-  EnableWindow(GetDlgItem(hwnd, kAdd), FALSE);
-  EnableWindow(GetDlgItem(hwnd, kRemove), FALSE);
-  EnableWindow(GetDlgItem(hwnd, kClear), active_uids.empty() ? FALSE : TRUE);
+  const HWND focus = GetFocus();
+  const HWND add = GetDlgItem(hwnd, kAdd);
+  const HWND remove = GetDlgItem(hwnd, kRemove);
+  const HWND clear = GetDlgItem(hwnd, kClear);
+  if (focus == add) {
+    SetFocus(clients_list);
+  } else if (focus == remove || (focus == clear && active_uids.empty())) {
+    SetFocus(active_list);
+  }
+  EnableWindow(add, FALSE);
+  EnableWindow(remove, FALSE);
+  EnableWindow(clear, !active_uids.empty());
 }
 
 void refresh_denoise_list_window(HWND hwnd) {
@@ -636,9 +586,10 @@ void clear_active_uid_set(HWND hwnd) {
     return;
   }
   const char *message = state->displayed_mode == PlaybackListMode::Blacklist
-                            ? "Clear every user from the playback blacklist?"
-                            : "Clear every user from the playback whitelist?";
-  if (MessageBoxA(hwnd, message, "TS3 EasyDeNoise",
+                            ? "With an empty list, no speakers are denoised."
+                            : "With an empty list, all speakers are denoised "
+                              "when playback denoising is on.";
+  if (MessageBoxA(hwnd, message, "Clear playback list?",
                   MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
     return;
   }
@@ -701,203 +652,58 @@ void set_channel_processing_enabled(HWND hwnd, bool capture, bool enabled) {
   populate_denoise_list_window(hwnd, *state, services.router->snapshot());
 }
 
-bool draw_action_button(HWND hwnd, const DRAWITEMSTRUCT *item) noexcept {
-  if (item == nullptr || item->CtlType != ODT_BUTTON) {
-    return false;
-  }
-
-  const bool disabled = (item->itemState & ODS_DISABLED) != 0;
-  const bool pressed = (item->itemState & ODS_SELECTED) != 0;
-  COLORREF background = RGB(255, 255, 255);
-  COLORREF border = RGB(203, 213, 225);
-  COLORREF text_color = RGB(51, 65, 85);
-  if (disabled) {
-    background = RGB(238, 242, 247);
-    border = RGB(226, 232, 240);
-    text_color = RGB(148, 163, 184);
-  } else if (item->CtlID == kAdd) {
-    background = pressed ? RGB(29, 78, 216) : RGB(37, 99, 235);
-    border = background;
-    text_color = RGB(255, 255, 255);
-  } else if (item->CtlID == kClose) {
-    background = pressed ? RGB(15, 23, 42) : RGB(30, 41, 59);
-    border = background;
-    text_color = RGB(255, 255, 255);
-  } else if (item->CtlID == kClear) {
-    background = pressed ? RGB(255, 228, 230) : RGB(255, 241, 242);
-    border = RGB(254, 205, 211);
-    text_color = RGB(190, 18, 60);
-  } else if (pressed) {
-    background = RGB(241, 245, 249);
-  }
-
-  const auto *state = get_window_state(hwnd);
-  if (state != nullptr && state->background_brush != nullptr) {
-    FillRect(item->hDC, &item->rcItem, state->background_brush);
-  }
-  RECT button_rect = item->rcItem;
-  InflateRect(&button_rect, -1, -1);
-  HBRUSH button_brush = CreateSolidBrush(background);
-  HPEN button_pen = CreatePen(PS_SOLID, 1, border);
-  if (button_brush != nullptr && button_pen != nullptr) {
-    HGDIOBJ old_brush = SelectObject(item->hDC, button_brush);
-    HGDIOBJ old_pen = SelectObject(item->hDC, button_pen);
-    const int radius = scale_for_window(hwnd, 7);
-    RoundRect(item->hDC, button_rect.left, button_rect.top, button_rect.right,
-              button_rect.bottom, radius, radius);
-    SelectObject(item->hDC, old_pen);
-    SelectObject(item->hDC, old_brush);
-  }
-  if (button_pen != nullptr) {
-    DeleteObject(button_pen);
-  }
-  if (button_brush != nullptr) {
-    DeleteObject(button_brush);
-  }
-
-  char label[64]{};
-  GetWindowTextA(item->hwndItem, label, static_cast<int>(sizeof(label)));
-  SetBkMode(item->hDC, TRANSPARENT);
-  SetTextColor(item->hDC, text_color);
-  DrawTextA(item->hDC, label, -1, &button_rect,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-  if ((item->itemState & ODS_FOCUS) != 0) {
-    RECT focus_rect = button_rect;
-    InflateRect(&focus_rect, -scale_for_window(hwnd, 4),
-                -scale_for_window(hwnd, 4));
-    DrawFocusRect(item->hDC, &focus_rect);
-  }
-  return true;
-}
-
 void create_child_controls(HWND hwnd) {
-  CreateWindowExA(0, "STATIC", "EasyDeNoise Settings",
-                  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTitle)), nullptr,
-                  nullptr);
-  CreateWindowExA(0, "STATIC",
-                  "Control microphone and playback denoising, then choose "
-                  "which remote users playback filtering applies to.",
-                  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDescription)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Denoising", WS_CHILD | WS_VISIBLE, 0, 0, 0,
-                  0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kProcessingLabel)),
-                  nullptr, nullptr);
-  CreateWindowExA(
-      0, "BUTTON", "Microphone",
-      WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE |
-          WS_GROUP,
-      0, 0, 0, 0, hwnd,
-      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCaptureEnabled)), nullptr,
-      nullptr);
-  CreateWindowExA(
-      0, "BUTTON", "Playback",
-      WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, 0, 0,
-      0, 0, hwnd,
-      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kPlaybackEnabled)), nullptr,
-      nullptr);
-  CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kProcessingHint)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Playback policy", WS_CHILD | WS_VISIBLE, 0, 0,
-                  0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeLabel)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Blacklist",
-                  WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
-                      WS_GROUP | WS_TABSTOP,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeBlacklist)),
-                  nullptr, nullptr);
-  CreateWindowExA(
-      0, "BUTTON", "Whitelist",
-      WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 0,
-      0, 0, 0, hwnd,
-      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeWhitelist)), nullptr,
-      nullptr);
-  CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kModeHint)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Suppression", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthLabel)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Natural",
-                  WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
-                      WS_GROUP | WS_TABSTOP,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthNatural)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Standard",
-                  WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
-                      WS_TABSTOP,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(
-                      static_cast<INT_PTR>(kStrengthStandard)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Strong",
-                  WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | BS_PUSHLIKE |
-                      WS_TABSTOP,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthStrong)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStrengthHint)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Available clients", WS_CHILD | WS_VISIBLE, 0, 0,
-                  0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAvailableGroup)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "Search", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSearchLabel)),
-                  nullptr, nullptr);
+  const auto create = [hwnd](int id, const char *kind, const char *text,
+                             DWORD style, DWORD extended = 0) {
+    CreateWindowExA(extended, kind, text, WS_CHILD | WS_VISIBLE | style, 0, 0,
+                    0, 0, hwnd,
+                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr,
+                    nullptr);
+  };
+
+  create(kTitle, "STATIC", "Noise reduction", SS_LEFT);
+  create(kDescription, "STATIC",
+         "Choose what to denoise in your TeamSpeak calls.", SS_LEFT);
+  create(kProcessingLabel, "STATIC", "Denoise", SS_LEFT | WS_GROUP);
+  create(kCaptureEnabled, "BUTTON", "My &microphone",
+         WS_TABSTOP | BS_AUTOCHECKBOX);
+  create(kPlaybackEnabled, "BUTTON", "Other s&peakers",
+         WS_TABSTOP | BS_AUTOCHECKBOX);
+  create(kProcessingHint, "STATIC", "", SS_LEFT);
+
+  create(kStrengthLabel, "STATIC", "Strength", SS_LEFT | WS_GROUP);
+  create(kStrengthNatural, "BUTTON", "Natural", BS_AUTORADIOBUTTON);
+  create(kStrengthStandard, "BUTTON", "Standard",
+         WS_TABSTOP | BS_AUTORADIOBUTTON);
+  create(kStrengthStrong, "BUTTON", "Strong", BS_AUTORADIOBUTTON);
+  create(kStrengthHint, "STATIC", "", SS_LEFT);
+
+  create(kModeLabel, "STATIC", "Playback applies to", SS_LEFT | WS_GROUP);
+  create(kModeBlacklist, "BUTTON", "Listed speakers only",
+         WS_TABSTOP | BS_AUTORADIOBUTTON);
+  create(kModeWhitelist, "BUTTON", "Everyone except listed speakers",
+         BS_AUTORADIOBUTTON);
+
+  create(kSearchLabel, "STATIC", "&Search", SS_LEFT | WS_GROUP);
   CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0,
                   0, hwnd,
                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSearch)), nullptr,
                   nullptr);
-  CreateWindowExA(0, "STATIC", "Active list", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
-                  hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kActiveGroup)),
-                  nullptr, nullptr);
-  CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY |
-                      LBS_NOINTEGRALHEIGHT,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kVisibleClients)),
-                  nullptr, nullptr);
-  CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY |
-                      LBS_NOINTEGRALHEIGHT,
-                  0, 0, 0, 0, hwnd,
-                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kActiveList)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Add  >",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAdd)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "<  Remove",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRemove)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Clear list",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClear)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Refresh",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRefresh)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "BUTTON", "Close",
-                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClose)),
-                  nullptr, nullptr);
-  CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 0, 0,
-                  hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatus)),
-                  nullptr, nullptr);
+  constexpr DWORD list_style =
+      WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT;
+  create(kAvailableGroup, "STATIC", "Connected speakers", SS_LEFT);
+  create(kVisibleClients, "LISTBOX", "", list_style, WS_EX_CLIENTEDGE);
+  create(kAdd, "BUTTON", "&Add to list", WS_TABSTOP | BS_PUSHBUTTON);
+  create(kRefresh, "BUTTON", "Re&fresh", WS_TABSTOP | BS_PUSHBUTTON);
+  create(kStatus, "STATIC", "", SS_LEFT);
+
+  create(kModeHint, "STATIC", "", SS_LEFT | WS_GROUP);
+  create(kActiveGroup, "STATIC", "Playback list", SS_LEFT);
+  create(kActiveList, "LISTBOX", "", list_style, WS_EX_CLIENTEDGE);
+  create(kRemove, "BUTTON", "&Remove", WS_TABSTOP | BS_PUSHBUTTON);
+  create(kClear, "BUTTON", "C&lear list", WS_TABSTOP | BS_PUSHBUTTON);
+  create(kClose, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON);
 }
 
 LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
@@ -910,8 +716,6 @@ LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
     SetWindowLongPtrA(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
     state->runtime->window.store(hwnd, std::memory_order_release);
     state->dpi = query_window_dpi(hwnd);
-    state->background_brush = CreateSolidBrush(RGB(246, 248, 251));
-    state->field_brush = CreateSolidBrush(RGB(255, 255, 255));
     create_child_controls(hwnd);
     recreate_window_fonts(hwnd, state);
     layout_denoise_list_window(hwnd);
@@ -1019,51 +823,23 @@ LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
     }
     return 0;
   }
-  case WM_DRAWITEM:
-    if (draw_action_button(hwnd,
-                           reinterpret_cast<const DRAWITEMSTRUCT *>(l_param))) {
-      return TRUE;
-    }
-    break;
   case WM_GETMINMAXINFO: {
     auto *minimum = reinterpret_cast<MINMAXINFO *>(l_param);
-    minimum->ptMinTrackSize.x = scale_for_window(hwnd, 860);
-    minimum->ptMinTrackSize.y = scale_for_window(hwnd, 600);
+    minimum->ptMinTrackSize.x = scale_for_window(hwnd, 720);
+    minimum->ptMinTrackSize.y = scale_for_window(hwnd, 560);
     return 0;
   }
-  case WM_ERASEBKGND: {
-    const auto *state = get_window_state(hwnd);
-    if (state != nullptr && state->background_brush != nullptr) {
-      RECT client_rect{};
-      GetClientRect(hwnd, &client_rect);
-      FillRect(reinterpret_cast<HDC>(w_param), &client_rect,
-               state->background_brush);
-      return 1;
-    }
-    break;
-  }
-  case WM_CTLCOLORSTATIC:
-  case WM_CTLCOLORBTN: {
-    const auto *state = get_window_state(hwnd);
-    auto device_context = reinterpret_cast<HDC>(w_param);
-    SetTextColor(device_context, RGB(31, 41, 55));
-    SetBkMode(device_context, TRANSPARENT);
-    if (state != nullptr && state->background_brush != nullptr) {
-      return reinterpret_cast<LRESULT>(state->background_brush);
-    }
-    break;
-  }
-  case WM_CTLCOLOREDIT:
-  case WM_CTLCOLORLISTBOX: {
-    const auto *state = get_window_state(hwnd);
-    auto device_context = reinterpret_cast<HDC>(w_param);
-    SetTextColor(device_context, RGB(17, 24, 39));
-    SetBkColor(device_context, RGB(255, 255, 255));
-    if (state != nullptr && state->field_brush != nullptr) {
-      return reinterpret_cast<LRESULT>(state->field_brush);
-    }
-    break;
-  }
+  case WM_SYSCOLORCHANGE:
+    EnumChildWindows(
+        hwnd,
+        [](HWND child, LPARAM) -> BOOL {
+          SendMessageA(child, WM_SYSCOLORCHANGE, 0, 0);
+          return TRUE;
+        },
+        0);
+    RedrawWindow(hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    return 0;
   case kUiBringToFront: {
     auto *state = get_window_state(hwnd);
     if (state != nullptr && state->runtime != nullptr) {
@@ -1086,12 +862,6 @@ LRESULT window_proc_impl(HWND hwnd, UINT message, WPARAM w_param,
     SetWindowLongPtrA(hwnd, GWLP_USERDATA, 0);
     if (state != nullptr) {
       delete_window_fonts(state);
-      if (state->background_brush != nullptr) {
-        DeleteObject(state->background_brush);
-      }
-      if (state->field_brush != nullptr) {
-        DeleteObject(state->field_brush);
-      }
       if (state->runtime != nullptr) {
         HWND expected = hwnd;
         (void)state->runtime->window.compare_exchange_strong(
@@ -1138,7 +908,7 @@ HWND create_denoise_list_window(detail::PlaybackListWindowRuntime *runtime,
   window_class.lpfnWndProc = denoise_list_window_proc;
   window_class.hInstance = instance;
   window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
-  window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+  window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
   window_class.lpszClassName = kWindowClassName;
   if (RegisterClassExA(&window_class) == 0 &&
       GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
@@ -1154,8 +924,8 @@ HWND create_denoise_list_window(detail::PlaybackListWindowRuntime *runtime,
   const UINT dpi = query_window_dpi(GetDesktopWindow());
   HWND window = CreateWindowExA(
       WS_EX_CONTROLPARENT, kWindowClassName, kWindowTitle, WS_OVERLAPPEDWINDOW,
-      CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(980, static_cast<int>(dpi), 96),
-      MulDiv(680, static_cast<int>(dpi), 96), nullptr, nullptr, instance,
+      CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(860, static_cast<int>(dpi), 96),
+      MulDiv(620, static_cast<int>(dpi), 96), nullptr, nullptr, instance,
       state);
   if (window == nullptr) {
     delete state;
@@ -1163,7 +933,7 @@ HWND create_denoise_list_window(detail::PlaybackListWindowRuntime *runtime,
   }
   ShowWindow(window, SW_SHOW);
   UpdateWindow(window);
-  SetFocus(GetDlgItem(window, kSearch));
+  SetFocus(GetDlgItem(window, kCaptureEnabled));
   return window;
 }
 
@@ -1242,6 +1012,17 @@ void detail::PlaybackListWindowRuntime::thread_main() noexcept {
             this, pending_server.load(std::memory_order_acquire));
       }
       continue;
+    }
+    const HWND current_window = window.load(std::memory_order_acquire);
+    if (current_window != nullptr &&
+        (message.hwnd == current_window || IsChild(current_window, message.hwnd))) {
+      if (message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
+        SendMessageA(current_window, WM_CLOSE, 0, 0);
+        continue;
+      }
+      if (IsDialogMessageA(current_window, &message)) {
+        continue;
+      }
     }
     TranslateMessage(&message);
     DispatchMessageA(&message);

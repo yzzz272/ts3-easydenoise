@@ -111,20 +111,20 @@ Plugins -> TS3 EasyDeNoise -> EasyDeNoise Settings
 It contains:
 
 - Separate microphone and playback denoising switches
-- A Blacklist/Whitelist segmented mode selector with a live explanation
+- A playback rule selector labeled `Listed speakers only` / `Everyone except listed speakers`
 - A Natural/Standard/Strong suppression selector with a live explanation
 - A searchable, sorted list of currently visible remote clients
 - One active UID list with mode-specific labeling
 - Add, Remove, Clear, Refresh, and Close actions
 - Double-click shortcuts for adding and removing entries
-- Responsive layout, DPI-aware sizing, Segoe UI typography, and styled action buttons
+- DPI-aware layout, Segoe UI typography, native Windows colors, and keyboard navigation
 
 Clearing the active list asks for confirmation. Add/Remove/Clear actions are disabled when they are not applicable. Reopening the manager focuses the existing window instead of creating a duplicate. A dedicated UI thread owns the window and its message loop, so both TeamSpeak menu paths return immediately. Closing the window keeps the UI thread ready for a later reopen; plugin shutdown closes any window, exits the thread, and joins it before the DLL can unload. `WM_DPICHANGED` recreates fonts and relayouts controls for the destination monitor.
 
 Only the active mode's list is displayed:
 
-- Blacklist selected: show only blacklist UIDs, labeled `Users to denoise`
-- Whitelist selected: show only whitelist UIDs, labeled `Users to bypass`
+- Listed speakers only: show blacklist UIDs under `Speakers to denoise`
+- Everyone except listed speakers: show whitelist UIDs under `Speakers to bypass`
 
 Switching modes does not delete the inactive list.
 

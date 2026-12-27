@@ -89,6 +89,17 @@ RECT child_rect(HWND parent, int id) {
   return rect;
 }
 
+void check_control_text(HWND window, int id, const char *expected) {
+  char text[128]{};
+  GetWindowTextA(GetDlgItem(window, id), text, static_cast<int>(sizeof(text)));
+  CHECK(std::strcmp(text, expected) == 0);
+}
+
+void check_next_tab(HWND window, int from, int to) {
+  CHECK(GetNextDlgTabItem(window, GetDlgItem(window, from), FALSE) ==
+        GetDlgItem(window, to));
+}
+
 void check_layout(HWND window) {
   RECT client{};
   CHECK(GetClientRect(window, &client));
@@ -116,11 +127,18 @@ void check_layout(HWND window) {
 
   const RECT available = child_rect(window, kUiVisibleClients);
   const RECT active = child_rect(window, kUiActiveList);
+  const RECT search = child_rect(window, kUiSearch);
   const RECT add = child_rect(window, kUiAdd);
-  CHECK(available.right < add.left);
-  CHECK(add.right < active.left);
+  const RECT remove = child_rect(window, kUiRemove);
+  CHECK(available.right < active.left);
   CHECK(available.top == active.top);
   CHECK(available.bottom == active.bottom);
+  CHECK(search.right <= available.right);
+  CHECK(search.bottom <= available.top);
+  CHECK(add.left == available.left);
+  CHECK(add.top > available.bottom);
+  CHECK(remove.left == active.left);
+  CHECK(remove.top == add.top);
 }
 
 bool save_window_bitmap(HWND window, const char *path) {
@@ -224,6 +242,13 @@ int main(int argc, char **argv) {
         BST_CHECKED);
   CHECK(SendMessageA(GetDlgItem(window, kUiPlaybackEnabled), BM_GETCHECK, 0,
                      0) == BST_CHECKED);
+  check_control_text(window, kUiActiveGroup, "Speakers to denoise (0)");
+  check_control_text(window, kUiModeHint, "Add speakers to denoise their audio.");
+  check_control_text(window, kUiStatus, "No connected speakers.");
+  check_next_tab(window, kUiCaptureEnabled, kUiPlaybackEnabled);
+  check_next_tab(window, kUiPlaybackEnabled, kUiStrengthStandard);
+  check_next_tab(window, kUiStrengthStandard, kUiModeBlacklist);
+  check_next_tab(window, kUiModeBlacklist, kUiSearch);
   SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_CLICK, 0, 0);
   CHECK(SendMessageA(GetDlgItem(window, kUiCaptureEnabled), BM_GETCHECK, 0, 0) ==
         BST_UNCHECKED);
@@ -245,24 +270,34 @@ int main(int argc, char **argv) {
   SendMessageA(GetDlgItem(window, kUiModeWhitelist), BM_CLICK, 0, 0);
   CHECK(SendMessageA(GetDlgItem(window, kUiModeWhitelist), BM_GETCHECK, 0, 0) ==
         BST_CHECKED);
-  char active_label[64]{};
-  GetWindowTextA(GetDlgItem(window, kUiActiveGroup), active_label,
-                 static_cast<int>(sizeof(active_label)));
-  CHECK(std::strcmp(active_label, "Users to bypass") == 0);
+  check_control_text(window, kUiActiveGroup, "Speakers to bypass (0)");
+  check_control_text(window, kUiModeHint, "All speakers are denoised.");
+  SendMessageA(GetDlgItem(window, kUiPlaybackEnabled), BM_CLICK, 0, 0);
+  check_control_text(window, kUiModeHint, "Playback denoising is off.");
+  SendMessageA(GetDlgItem(window, kUiPlaybackEnabled), BM_CLICK, 0, 0);
+  check_control_text(window, kUiModeHint, "All speakers are denoised.");
   SendMessageA(GetDlgItem(window, kUiStrengthStrong), BM_CLICK, 0, 0);
   CHECK(SendMessageA(GetDlgItem(window, kUiStrengthStrong), BM_GETCHECK, 0,
                      0) == BST_CHECKED);
-  char strength_hint[96]{};
-  GetWindowTextA(GetDlgItem(window, kUiStrengthHint), strength_hint,
-                 static_cast<int>(sizeof(strength_hint)));
-  CHECK(std::strcmp(strength_hint,
-                    "Smoothly reduces more residual noise between words.") ==
-        0);
+  check_control_text(window, kUiStrengthHint,
+                     "Smoothly reduces more residual noise between words.");
+  check_next_tab(window, kUiPlaybackEnabled, kUiStrengthStrong);
+  check_next_tab(window, kUiStrengthStrong, kUiModeWhitelist);
+  check_next_tab(window, kUiModeWhitelist, kUiSearch);
+  MINMAXINFO limits{};
+  SendMessageA(window, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+  CHECK(SetWindowPos(window, nullptr, 0, 0, limits.ptMinTrackSize.x,
+                     limits.ptMinTrackSize.y, SWP_NOMOVE | SWP_NOZORDER));
+  check_layout(window);
   if (argc == 3) {
     CHECK(save_window_bitmap(window, argv[2]));
   }
 
-  SendMessageA(window, WM_CLOSE, 0, 0);
+  CHECK(PostMessageA(GetDlgItem(window, kUiSearch), WM_KEYDOWN, VK_ESCAPE, 0));
+  for (int attempt = 0; attempt < 100 && IsWindow(window); ++attempt) {
+    Sleep(20);
+  }
+  CHECK(!IsWindow(window));
   configure(nullptr, nullptr);
   HWND reopened_window = wait_for_preview_window();
   CHECK(reopened_window != nullptr);
