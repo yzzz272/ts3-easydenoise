@@ -39,16 +39,17 @@ void SuppressionPostProcessor::process(SuppressionMode mode,
   const float smoothed_probability =
       update_speech_probability(speech_probability);
   if (mode == SuppressionMode::Natural) {
-    // Dry audio is introduced only while speech is confidently present. This
-    // preserves consonant detail without reintroducing idle background noise.
-    const float speech_amount =
-        smoothstep((smoothed_probability - 0.25F) / 0.60F);
-    const float dry_mix = 0.12F * speech_amount;
-    const float processed_mix = 1.0F - dry_mix;
-    for (std::size_t index = 0; index < sample_count; ++index) {
-      processed_samples[index] = processed_samples[index] * processed_mix +
-                                 dry_samples[index] * dry_mix;
+    // Ramp the dry mix between frames to avoid steps at speech transitions.
+    const float target_mix =
+        0.12F * smoothstep((smoothed_probability - 0.25F) / 0.60F);
+    const float step = (target_mix - natural_mix_) /
+                       static_cast<float>(sample_count);
+    float mix = natural_mix_;
+    for (std::size_t i = 0; i < sample_count; ++i) {
+      mix += step;
+      processed_samples[i] += mix * (dry_samples[i] - processed_samples[i]);
     }
+    natural_mix_ = target_mix;
     return;
   }
 
@@ -72,6 +73,7 @@ void SuppressionPostProcessor::process(SuppressionMode mode,
 
 void SuppressionPostProcessor::reset() noexcept {
   smoothed_speech_probability_ = 0.0F;
+  natural_mix_ = 0.0F;
   strong_gain_ = 1.0F;
 }
 

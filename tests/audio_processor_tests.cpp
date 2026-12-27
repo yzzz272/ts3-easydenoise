@@ -43,7 +43,10 @@ short to_pcm16(float value) {
   return static_cast<short>(std::lrintf(value));
 }
 
-std::vector<short> reference_denoise(const std::vector<short> &input) {
+std::vector<short> reference_denoise(
+    const std::vector<short> &input,
+    teamspeak_rnoise::SuppressionMode mode =
+        teamspeak_rnoise::SuppressionMode::Standard) {
   const int frame_size = rnnoise_get_frame_size();
   CHECK(frame_size > 0);
   CHECK(input.size() % static_cast<std::size_t>(frame_size) == 0);
@@ -54,13 +57,19 @@ std::vector<short> reference_denoise(const std::vector<short> &input) {
   std::vector<short> result(input.size());
   std::vector<float> frame_in(static_cast<std::size_t>(frame_size));
   std::vector<float> frame_out(static_cast<std::size_t>(frame_size));
+  std::vector<float> previous_input(frame_in.size(), 0.0F);
+  teamspeak_rnoise::SuppressionPostProcessor post_processor;
   for (std::size_t offset = 0; offset < input.size();
        offset += static_cast<std::size_t>(frame_size)) {
     for (int i = 0; i < frame_size; ++i) {
       frame_in[static_cast<std::size_t>(i)] =
           static_cast<float>(input[offset + static_cast<std::size_t>(i)]);
     }
-    (void)rnnoise_process_frame(state.get(), frame_out.data(), frame_in.data());
+    const float speech =
+        rnnoise_process_frame(state.get(), frame_out.data(), frame_in.data());
+    post_processor.process(mode, speech, previous_input.data(),
+                           frame_out.data(), frame_out.size());
+    previous_input = frame_in;
     for (int i = 0; i < frame_size; ++i) {
       result[offset + static_cast<std::size_t>(i)] =
           to_pcm16(frame_out[static_cast<std::size_t>(i)]);
@@ -131,6 +140,38 @@ void test_fragmented_stream_chronology() {
   CHECK(denoiser.process(tail.data(), frame_size, 1));
   CHECK(std::equal(tail.begin(), tail.end(),
                    expected_processed.begin() + frame_size));
+}
+
+void test_natural_mix_uses_the_delayed_dry_frame() {
+  using teamspeak_rnoise::SuppressionMode;
+  teamspeak_rnoise::StreamDenoiser denoiser;
+  const int frame_size = rnnoise_get_frame_size();
+  std::vector<short> voice(static_cast<std::size_t>(frame_size) * 80);
+  for (std::size_t i = 0; i < voice.size(); ++i) {
+    const double t = static_cast<double>(i) / 48000.0;
+    // Voiced, time-varying harmonics with a short pause and a changed pitch.
+    const double phase = 6.283185307179586 * (147.0 * t + 25.0 * t * t);
+    if (t < 0.36 || t > 0.49) {
+      voice[i] = static_cast<short>(6500.0 * std::sin(phase) +
+                                    2500.0 * std::sin(2.0 * phase) +
+                                    1700.0 * std::sin(3.0 * phase));
+    }
+  }
+  const auto expected = reference_denoise(voice, SuppressionMode::Natural);
+  CHECK(expected != reference_denoise(voice)); // Exercise a nonzero dry mix.
+
+  auto actual = voice;
+  actual.resize(voice.size() + static_cast<std::size_t>(frame_size));
+  for (std::size_t offset = 0; offset < actual.size();) {
+    const auto count = std::min<std::size_t>(719, actual.size() - offset);
+    CHECK(denoiser.process(actual.data() + offset, static_cast<int>(count), 1,
+                           SuppressionMode::Natural));
+    offset += count;
+  }
+  CHECK(std::all_of(actual.begin(), actual.begin() + frame_size,
+                    [](short sample) { return sample == 0; }));
+  CHECK(std::equal(expected.begin(), expected.end(),
+                   actual.begin() + frame_size));
 }
 
 void test_stereo_channels_are_independent() {
@@ -326,6 +367,7 @@ void test_command_parser_preserves_spaced_arguments() {
 int main() {
   test_fixed_frame_latency();
   test_fragmented_stream_chronology();
+  test_natural_mix_uses_the_delayed_dry_frame();
   test_stereo_channels_are_independent();
   test_invalid_input_bypasses_unchanged();
   test_capture_state_resets_on_switch_changes();

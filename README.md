@@ -92,11 +92,12 @@ does not start a nested message loop on a host callback thread.
 
 ## Audio Behavior
 
-RNNoise processes fixed 480-sample frames at 48 kHz. TeamSpeak normally uses Opus at 48 kHz, which matches RNNoise. Each active stream uses a fixed one-frame (10 ms) delay, so callbacks of any size keep exact sample order without replaying unprocessed startup audio. Capture and every remote client have independent stream state and synchronization.
+RNNoise processes fixed 480-sample frames at 48 kHz. TeamSpeak normally uses Opus at 48 kHz, which matches RNNoise. In addition to RNNoise's own overlap-add delay, the plugin buffers one frame (10 ms) so callbacks of any size keep exact sample order without replaying unprocessed startup audio. Capture and every remote client have independent stream state and synchronization.
 
 Suppression defaults to Standard, which is the unmodified RNNoise output.
-Natural mixes back at most 12% of the dry signal only while smoothed RNNoise
-speech probability is high, preserving more consonant detail. Strong applies a
+Natural mixes back at most 12% of the dry signal when smoothed RNNoise speech
+probability is high. It uses the matching delayed dry frame and ramps the mix
+across samples to preserve detail without a frame-boundary jump. Strong applies a
 smoothed soft gate after RNNoise, attenuating residual noise by at most about
 15 dB between speech while retaining word tails. Both extra modes are
 allocation-free, add no latency, and operate independently per channel.
@@ -107,8 +108,8 @@ Changing a processing switch, playback list mode, or playback list membership re
 
 ## Tests
 
-The test suite covers exact Standard-mode compatibility, RNNoise framing and
-concurrency, suppression smoothing, configuration round trips and legacy-file
+The test suite covers exact Standard-mode compatibility, Natural dry-frame
+alignment, RNNoise framing and concurrency, suppression smoothing, configuration round trips and legacy-file
 compatibility, mocked TeamSpeak exports/callbacks/menu behavior/persistence,
 and a real-DLL Win32 UI smoke test including channel and strength switching,
 duplicate-window reuse, close/reopen, resizing, and clean thread shutdown.

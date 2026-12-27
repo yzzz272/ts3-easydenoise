@@ -5,7 +5,6 @@
 #include <functional>
 #include <limits>
 #include <new>
-#include <utility>
 
 namespace teamspeak_rnoise {
 namespace {
@@ -26,105 +25,86 @@ short float_to_pcm16(float value) noexcept {
 
 void StreamDenoiser::DenoiseStateDeleter::operator()(
     DenoiseState *state) const noexcept {
-  if (state != nullptr) {
-    rnnoise_destroy(state);
-  }
+  rnnoise_destroy(state);
 }
 
-StreamDenoiser::StreamDenoiser() noexcept
-    : frame_size_(rnnoise_get_frame_size()) {}
-
-StreamDenoiser::~StreamDenoiser() = default;
-
 bool StreamDenoiser::ensure_channels(int channels) noexcept {
-  if (channels <= 0 || channels > kMaximumChannels || frame_size_ <= 0) {
+  if (channels <= 0 || channels > kMaximumChannels) {
     return false;
   }
-  if (static_cast<int>(channels_.size()) == channels) {
+  const auto count = static_cast<std::size_t>(channels);
+  if (channels_.size() == count) {
     return true;
+  }
+  if (rnnoise_get_frame_size() != static_cast<int>(kFrameSize)) {
+    return false;
   }
 
   try {
-    std::vector<ChannelState> new_channels;
-    new_channels.reserve(static_cast<std::size_t>(channels));
-    for (int channel = 0; channel < channels; ++channel) {
-      ChannelState state;
-      state.denoiser.reset(rnnoise_create(nullptr));
-      if (!state.denoiser) {
+    std::vector<ChannelState> next(count);
+    for (auto &channel : next) {
+      channel.denoiser.reset(rnnoise_create(nullptr));
+      if (!channel.denoiser) {
         return false;
       }
-      state.input_frame.resize(static_cast<std::size_t>(frame_size_));
-      // The initial silent frame provides a stable 10 ms delay. This is
-      // what makes fragmented callbacks chronological and gap-free.
-      state.output_frame.resize(static_cast<std::size_t>(frame_size_), 0.0f);
-      new_channels.push_back(std::move(state));
     }
-
-    channels_ = std::move(new_channels);
-    frame_position_ = 0;
+    channels_.swap(next);
+    frame_position_ = input_slot_ = 0;
     return true;
   } catch (const std::bad_alloc &) {
     return false;
   }
 }
 
-void StreamDenoiser::process_completed_frame(
-    SuppressionMode suppression_mode) noexcept {
+void StreamDenoiser::process_completed_frame(SuppressionMode mode) noexcept {
+  const auto previous_slot = 1 - input_slot_;
   for (auto &channel : channels_) {
-    const float speech_probability = rnnoise_process_frame(
-        channel.denoiser.get(), channel.output_frame.data(),
-        channel.input_frame.data());
-    channel.post_processor.process(
-        suppression_mode, speech_probability, channel.input_frame.data(),
-        channel.output_frame.data(), channel.output_frame.size());
+    const float speech = rnnoise_process_frame(
+        channel.denoiser.get(), channel.output.data(),
+        channel.dry_frames[input_slot_].data());
+    // RNNoise's overlap-add returns the previous input frame. Rotate the dry
+    // slots to align the mix without copying samples or adding latency.
+    channel.post_processor.process(mode, speech,
+                                   channel.dry_frames[previous_slot].data(),
+                                   channel.output.data(), kFrameSize);
   }
+  input_slot_ = previous_slot;
 }
 
 bool StreamDenoiser::process(short *samples, int sample_count, int channels,
-                             SuppressionMode suppression_mode) noexcept {
+                             SuppressionMode mode) noexcept {
   if (samples == nullptr || sample_count <= 0 || !ensure_channels(channels)) {
     return false;
   }
 
-  std::size_t remaining = static_cast<std::size_t>(sample_count);
-  std::size_t source_frame = 0;
-  const std::size_t channel_count = static_cast<std::size_t>(channels);
-  const std::size_t native_frame_size = static_cast<std::size_t>(frame_size_);
-
-  while (remaining > 0) {
-    const std::size_t chunk =
-        std::min(remaining, native_frame_size - frame_position_);
-
-    for (std::size_t channel_index = 0; channel_index < channel_count;
-         ++channel_index) {
-      auto &channel = channels_[channel_index];
+  const auto count = channels_.size();
+  auto remaining = static_cast<std::size_t>(sample_count);
+  while (remaining != 0) {
+    const auto chunk = std::min(remaining, kFrameSize - frame_position_);
+    for (std::size_t c = 0; c < count; ++c) {
+      auto &channel = channels_[c];
+      auto &dry = channel.dry_frames[input_slot_];
       for (std::size_t i = 0; i < chunk; ++i) {
-        const std::size_t interleaved_index =
-            (source_frame + i) * channel_count + channel_index;
-        // Preserve the input before replacing the callback buffer with
-        // the previous processed frame.
-        channel.input_frame[frame_position_ + i] =
-            static_cast<float>(samples[interleaved_index]);
-        samples[interleaved_index] =
-            float_to_pcm16(channel.output_frame[frame_position_ + i]);
+        auto &sample = samples[i * count + c];
+        const auto pos = frame_position_ + i;
+        dry[pos] = static_cast<float>(sample);
+        sample = float_to_pcm16(channel.output[pos]);
       }
     }
-
-    source_frame += chunk;
+    samples += chunk * count;
     remaining -= chunk;
     frame_position_ += chunk;
-    if (frame_position_ == native_frame_size) {
-      process_completed_frame(suppression_mode);
+    if (frame_position_ == kFrameSize) {
+      process_completed_frame(mode);
       frame_position_ = 0;
     }
   }
-
   return true;
 }
 
 void StreamDenoiser::reset() noexcept {
   channels_.clear();
-  frame_position_ = 0;
+  frame_position_ = input_slot_ = 0;
 }
 
 std::size_t AudioProcessor::PlaybackKeyHash::operator()(
@@ -245,46 +225,30 @@ Settings AudioProcessor::settings() const noexcept {
                   suppression_mode_.load(std::memory_order_relaxed)};
 }
 
-void AudioProcessor::set_enabled_locked(bool enabled) noexcept {
-  if (enabled_.load(std::memory_order_relaxed) == enabled) {
+void AudioProcessor::set_switch_locked(std::atomic<bool> &flag, bool enabled,
+                                       ResetStreams reset) noexcept {
+  if (flag.load(std::memory_order_relaxed) == enabled) {
     return;
   }
-  enabled_.store(false, std::memory_order_relaxed);
-  reset_all();
-  enabled_.store(enabled, std::memory_order_relaxed);
-}
-
-void AudioProcessor::set_capture_enabled_locked(bool enabled) noexcept {
-  if (capture_enabled_.load(std::memory_order_relaxed) == enabled) {
-    return;
-  }
-  capture_enabled_.store(false, std::memory_order_relaxed);
-  reset_capture();
-  capture_enabled_.store(enabled, std::memory_order_relaxed);
-}
-
-void AudioProcessor::set_playback_enabled_locked(bool enabled) noexcept {
-  if (playback_enabled_.load(std::memory_order_relaxed) == enabled) {
-    return;
-  }
-  playback_enabled_.store(false, std::memory_order_relaxed);
-  reset_playback();
-  playback_enabled_.store(enabled, std::memory_order_relaxed);
+  flag.store(false, std::memory_order_relaxed);
+  (this->*reset)();
+  flag.store(enabled, std::memory_order_relaxed);
 }
 
 void AudioProcessor::set_enabled(bool enabled) noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_enabled_locked(enabled);
+  set_switch_locked(enabled_, enabled, &AudioProcessor::reset_all);
 }
 
 void AudioProcessor::set_capture_enabled(bool enabled) noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_capture_enabled_locked(enabled);
+  set_switch_locked(capture_enabled_, enabled, &AudioProcessor::reset_capture);
 }
 
 void AudioProcessor::set_playback_enabled(bool enabled) noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_playback_enabled_locked(enabled);
+  set_switch_locked(playback_enabled_, enabled,
+                    &AudioProcessor::reset_playback);
 }
 
 void AudioProcessor::set_suppression_mode(SuppressionMode mode) noexcept {
@@ -298,18 +262,22 @@ void AudioProcessor::set_suppression_mode(SuppressionMode mode) noexcept {
 
 void AudioProcessor::toggle_enabled() noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_enabled_locked(!enabled_.load(std::memory_order_relaxed));
+  set_switch_locked(enabled_, !enabled_.load(std::memory_order_relaxed),
+                    &AudioProcessor::reset_all);
 }
 
 void AudioProcessor::toggle_capture_enabled() noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_capture_enabled_locked(!capture_enabled_.load(std::memory_order_relaxed));
+  set_switch_locked(capture_enabled_,
+                    !capture_enabled_.load(std::memory_order_relaxed),
+                    &AudioProcessor::reset_capture);
 }
 
 void AudioProcessor::toggle_playback_enabled() noexcept {
   std::lock_guard<std::mutex> lock(settings_mutex_);
-  set_playback_enabled_locked(
-      !playback_enabled_.load(std::memory_order_relaxed));
+  set_switch_locked(playback_enabled_,
+                    !playback_enabled_.load(std::memory_order_relaxed),
+                    &AudioProcessor::reset_playback);
 }
 
 } // namespace teamspeak_rnoise

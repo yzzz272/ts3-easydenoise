@@ -20,6 +20,7 @@ private:
   float update_speech_probability(float probability) noexcept;
 
   float smoothed_speech_probability_ = 0.0F;
+  float natural_mix_ = 0.0F;
   float strong_gain_ = 1.0F;
 };
 

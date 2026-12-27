@@ -81,15 +81,15 @@ This prevents different remote speakers from sharing an RNNoise model or sample 
 
 `StreamDenoiser` creates one RNNoise state per channel. PCM16 samples are converted to float, processed in RNNoise's fixed 480-sample frames, clamped, and converted back to PCM16.
 
-Each stream uses preallocated input/output frame buffers and a fixed one-frame (10 ms) delay. This keeps arbitrary callback chunk sizes chronological and gap-free. Version 0.7.1 passed through startup chunks and later replayed their processed audio, which could duplicate early content; 0.8.0 replaces the initial delayed frame with silence and never replays dry samples.
+Each stream buffers one additional frame (10 ms) on top of RNNoise's own overlap-add delay. Two preallocated dry slots alternate between input and history, so arbitrary callback chunk sizes stay chronological without copying a dry frame. Version 0.7.1 passed through startup chunks and later replayed their processed audio, which could duplicate early content; 0.8.0 replaces the initial delayed frame with silence and never replays dry samples.
 
 ### Suppression Strength
 
 - `standard`: strict post-processing no-op; output remains the original
   RNNoise result.
 - `natural`: uses smoothed RNNoise voice probability to mix back up to 12% of
-  the dry signal during speech, improving consonant detail without restoring
-  idle background noise.
+  the matching delayed dry frame. Linear interpolation between mix levels
+  smooths speech transitions without introducing another frame of latency.
 - `strong`: uses the same smoothed voice probability to drive an
   attack/release soft gate, with a minimum gain of 0.18 (about -15 dB), so
   residual noise falls between words without a hard cutoff.

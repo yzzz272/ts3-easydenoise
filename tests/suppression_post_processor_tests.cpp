@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -46,9 +47,17 @@ void test_natural_blends_only_during_speech() {
   teamspeak_rnoise::SuppressionPostProcessor speech_processor;
   speech_processor.process(teamspeak_rnoise::SuppressionMode::Natural, 1.0F,
                            dry.data(), processed.data(), processed.size());
-  CHECK(std::all_of(processed.begin(), processed.end(), [](float sample) {
-    return sample > 0.0F && sample < 12.1F;
-  }));
+  CHECK(processed.front() >= 0.0F);
+  CHECK(processed.front() < 0.03F);
+  CHECK(processed.back() > 5.0F);
+  const float previous_tail = processed.back();
+
+  std::fill(processed.begin(), processed.end(), 0.0F);
+  speech_processor.process(teamspeak_rnoise::SuppressionMode::Natural, 1.0F,
+                           dry.data(), processed.data(), processed.size());
+  CHECK(std::abs(processed.front() - previous_tail) < 0.03F);
+  CHECK(processed.back() >= processed.front());
+  CHECK(processed.back() <= 12.01F);
 }
 
 void test_strong_gate_is_soft_and_smoothed() {

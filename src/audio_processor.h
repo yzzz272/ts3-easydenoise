@@ -1,8 +1,8 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -28,8 +28,7 @@ struct Settings {
 // not affect ordering or cause unprocessed audio to be played twice.
 class StreamDenoiser {
 public:
-  StreamDenoiser() noexcept;
-  ~StreamDenoiser();
+  StreamDenoiser() noexcept = default;
 
   StreamDenoiser(const StreamDenoiser &) = delete;
   StreamDenoiser &operator=(const StreamDenoiser &) = delete;
@@ -44,18 +43,21 @@ private:
     void operator()(DenoiseState *state) const noexcept;
   };
 
+  static constexpr std::size_t kFrameSize = 480;
+  using Frame = std::array<float, kFrameSize>;
+
   struct ChannelState {
     std::unique_ptr<DenoiseState, DenoiseStateDeleter> denoiser;
-    std::vector<float> input_frame;
-    std::vector<float> output_frame;
+    std::array<Frame, 2> dry_frames{};
+    Frame output{};
     SuppressionPostProcessor post_processor;
   };
 
   bool ensure_channels(int channels) noexcept;
   void process_completed_frame(SuppressionMode suppression_mode) noexcept;
 
-  int frame_size_ = 0;
   std::size_t frame_position_ = 0;
+  std::size_t input_slot_ = 0;
   std::vector<ChannelState> channels_;
 };
 
@@ -114,9 +116,9 @@ private:
 
   std::shared_ptr<PlaybackStream>
   get_or_create_playback_stream(const PlaybackKey &key) noexcept;
-  void set_enabled_locked(bool enabled) noexcept;
-  void set_capture_enabled_locked(bool enabled) noexcept;
-  void set_playback_enabled_locked(bool enabled) noexcept;
+  using ResetStreams = void (AudioProcessor::*)() noexcept;
+  void set_switch_locked(std::atomic<bool> &flag, bool enabled,
+                         ResetStreams reset) noexcept;
 
   std::atomic<bool> enabled_{true};
   std::atomic<bool> capture_enabled_{true};
